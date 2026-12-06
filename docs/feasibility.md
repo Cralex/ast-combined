@@ -137,3 +137,18 @@ added later as runtime or build options. Mesen2 2.1.1 is installed for code/data
 - snesrev/zelda3 (C reimplementation): https://github.com/snesrev/zelda3
 - AST patches and notes: https://bszelda.zeldalegends.net/sekibanfiles.shtml
   (`technical.txt`, patch readmes; the Base patch notes document the BS-X PSRAM tricks)
+
+## 7. Code comparison (2026-12-05, from week 1 full play + week 2 partial)
+
+`tools/dis65816.py` disassembles each week from its Mesen2 logs; week 1 has 68,944 logged
+instructions. `tools/match_routines.py` pairs routines across weeks with ROM addresses masked out.
+Week 1 against week 2, by instruction count:
+
+| Category | Share | Meaning |
+|---|---|---|
+| Identical (32% logged in both, plus 34% identical bytes at the same address but not yet logged in week 2, plus 1% moved) | ~65% | Share one copy |
+| Near-identical (fuzzy ≥ 0.85) | ~27% | Same routine, small edits or changed pointers; needs a per-routine look |
+| Week-specific | ~9% (116 routines) | Mostly bank `$9F` (48 routines, week-specific code where JP keeps room data) and `$A0` (restoration patch code) |
+
+Each week's code is a fresh build of slightly different source, so inserted code shifts
+addresses inside a bank. Comparisons have to use the instruction stream, not raw bytes.
