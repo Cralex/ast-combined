@@ -156,3 +156,15 @@ Week 2 adds 5,277 instructions that have no counterpart anywhere in week 1, conc
 
 Each week's code is a fresh build of slightly different source, so inserted code shifts
 addresses inside a bank. Comparisons have to use the instruction stream, not raw bytes.
+
+### Week 3 (partial log, 2026-12-06: early overworld and first dungeon)
+
+33,850 instructions logged. Compared with weeks 1 and 2 combined: 39% identical, 39%
+near-identical, 7% identical bytes not yet logged in the earlier week, and 15% (5,112 ins)
+with no routine-level match. Most of that 15% is still familiar code: 84% of its 6-instruction
+windows also appear in weeks 1/2. The routines were split or rearranged rather than rewritten,
+or the partial log has not yet hit the sub-entry points that would split them the same way.
+The unmatched code is concentrated in `$87` (2,007 ins), `$88` (886), `$8A` (620) and `$86`
+(370). This matches the earlier byte-level finding that bank `$07` (Link's movement) changed
+between weeks 1–2 and 3–4. The merge will need a fragment-level comparison of `$87`, not just
+routine matching.
