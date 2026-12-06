@@ -138,17 +138,21 @@ added later as runtime or build options. Mesen2 2.1.1 is installed for code/data
 - AST patches and notes: https://bszelda.zeldalegends.net/sekibanfiles.shtml
   (`technical.txt`, patch readmes; the Base patch notes document the BS-X PSRAM tricks)
 
-## 7. Code comparison (2026-12-05, from week 1 full play + week 2 partial)
+## 7. Code comparison (updated 2026-12-06: week 1 and week 2 both fully played)
 
-`tools/dis65816.py` disassembles each week from its Mesen2 logs; week 1 has 68,944 logged
-instructions. `tools/match_routines.py` pairs routines across weeks with ROM addresses masked out.
-Week 1 against week 2, by instruction count:
+`tools/dis65816.py` disassembles each week from its Mesen2 logs (week 1: 68,944 logged
+instructions; week 2: 74,170). `tools/match_routines.py` pairs routines across weeks with ROM
+addresses masked out. Week 1 against week 2, by share of week 1's instructions:
 
 | Category | Share | Meaning |
 |---|---|---|
-| Identical (32% logged in both, plus 34% identical bytes at the same address but not yet logged in week 2, plus 1% moved) | ~65% | Share one copy |
-| Near-identical (fuzzy ≥ 0.85) | ~27% | Same routine, small edits or changed pointers; needs a per-routine look |
-| Week-specific | ~9% (116 routines) | Mostly bank `$9F` (48 routines, week-specific code where JP keeps room data) and `$A0` (restoration patch code) |
+| Identical (44% logged in both, 14% same bytes at the same address but not reached in the week 2 log, 0.4% moved) | ~58% | Share one copy |
+| Near-identical (fuzzy ≥ 0.85, 218 routines) | ~37% | Same routine with small edits. 89 differ by 3 instructions or fewer; some of that is routine-boundary noise, some real edits (e.g. a `BEQ` replaced by `NOP NOP` at `$82:83AA`) |
+| Week 1 only | ~4% (62 routines, 2,990 ins) | Mostly bank `$9F` (1,105 ins), then `$86`, `$85`, `$9B`, `$A0` |
+
+Week 2 adds 5,277 instructions that have no counterpart anywhere in week 1, concentrated in
+`$9F` (2,124), `$9E` (982), `$86` (994) and `$85` (386). In JP, `$85`/`$86` hold sprite
+(enemy/boss) logic, so those are likely each week's own enemies and bosses.
 
 Each week's code is a fresh build of slightly different source, so inserted code shifts
 addresses inside a bank. Comparisons have to use the instruction stream, not raw bytes.
