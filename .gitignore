@@ -1,0 +1,8 @@
+# User-supplied ROMs and save files are never committed
+*.smc
+*.sfc
+*.srm
+*.bin
+.DS_Store
+build/
+__pycache__/
