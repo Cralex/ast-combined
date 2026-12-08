@@ -157,16 +157,16 @@ Week 2 adds 5,277 instructions that have no counterpart anywhere in week 1, conc
 Each week's code is a fresh build of slightly different source, so inserted code shifts
 addresses inside a bank. Comparisons have to use the instruction stream, not raw bytes.
 
-### Week 3 (2026-12-07: both dungeons; minigame and some overworld not yet logged)
+### Week 3 (2026-12-07: full play including minigame and side content)
 
-59,446 instructions logged. Compared with weeks 1 and 2 combined: 45% identical, 40%
-near-identical, 8% identical bytes not yet logged in the earlier weeks (or moved), and 7%
-(4,070 ins) with no routine-level match. 69% of that 7% is made of 6-instruction runs that also
-appear in weeks 1/2, so genuinely new code is a few percent.
+70,677 instructions logged, on par with weeks 1 (68,944) and 2 (74,170). Compared with weeks 1
+and 2 combined: 48% identical, 38% near-identical, 9% identical bytes not yet logged in the
+earlier weeks (or moved), and 5% (3,768 ins) with no routine-level match. About half of that
+5% is made of 6-instruction runs that also appear in weeks 1/2.
 
-The unmatched code is in `$87` (1,140 ins), `$86` (1,000), `$9E` (600), `$85` (496) and `$9F`
-(274), the same pattern as week 2: sprite banks (`$85`/`$86`, likely the week's own enemies
-and bosses) and the week-specific `$9E`/`$9F` code. With the partial log, `$87` looked like
-2,007 unmatched instructions; the full log shrank it to 1,140. That is still the largest
-cluster and fits the byte-level finding that bank `$07` (Link's movement) changed between
-weeks 1–2 and 3–4.
+The unmatched code is spread across `$86` (642 ins), `$9F` (623), `$A0` (611), `$9E` (486),
+`$87` (452) and `$85` (422). That is the same pattern as week 2: sprite banks (`$85`/`$86`,
+likely the week's own enemies and bosses), the week-specific `$9E`/`$9F` code and the
+restoration code in `$A0`. Bank `$87` (Link's movement) shrank with each log: 2,007 unmatched
+instructions after the first dungeon, 1,140 after both, 452 now. Most of the apparent rewrite
+was code the earlier weeks' logs had covered but week 3's had not.
