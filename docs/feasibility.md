@@ -171,10 +171,22 @@ restoration code in `$A0`. Bank `$87` (Link's movement) shrank with each log: 2,
 instructions after the first dungeon, 1,140 after both, 452 now. Most of the apparent rewrite
 was code the earlier weeks' logs had covered but week 3's had not.
 
-### Week 4 (partial log, 2026-12-09)
+### Week 4 (2026-12-09: full play, every reachable area)
 
-53,518 instructions logged so far. Compared with weeks 1–3 combined: 55% identical, 32%
-near-identical, 9% identical bytes not yet logged in the earlier weeks (or moved), and 4%
-(2,258 ins) with no routine-level match, of which 76% is made of 6-instruction runs seen in
-weeks 1–3. The unmatched code is in `$86` (504), `$87` (470), `$9F` (393), `$85` (178) and
-`$A0` (164): the same banks as weeks 2 and 3.
+84,036 instructions logged, the most of any week (weeks 1–3: 68,944 / 74,170 / 70,677).
+Compared with weeks 1–3 combined: 53% identical, 29% near-identical, 13% identical bytes not
+yet logged in the earlier weeks (or moved), and 5% (4,441 ins) with no routine-level match;
+about half of that 5% is made of 6-instruction runs seen in weeks 1–3. The unmatched code is
+in `$9F` (747), `$86` (574), `$9D` (520), `$9E` (504), `$85` (480), `$A0` (431) and `$9C` (244).
+
+Exact routine matches by week: week 1 989 routines (26,219 ins), week 2 1,124 (33,700),
+week 3 1,108 (33,296). Weeks 2 and 3 are closer to week 4 than week 1 is.
+
+### Summary of the code survey
+
+All four weeks share one engine. In each week, roughly 85–95% of logged code is identical or
+near-identical to code in the other weeks, and the week-specific remainder sits in the same
+places: sprite banks `$85`/`$86` (likely each week's enemies and bosses), the `$9C`–`$9F`
+region, and the restoration code in `$A0`. Week 4 has the largest logged coverage and the full
+overworld, so it is the natural base for the merged engine; the other weeks' differences
+become week-specific additions to it.
