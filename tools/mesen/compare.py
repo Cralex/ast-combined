@@ -4,9 +4,11 @@ import sys
 
 def load(p):
     d = open(p, 'rb').read()
+    if sum(d[:0x1FFC]) & 0xFFFFFFFF != int.from_bytes(d[0x1FFC:0x2000], 'little'):
+        sys.exit(f'{p}: results corrupted (checksum mismatch); rerun')
     n = d[0] | d[1] << 8
     s = [(d[2 + i * 4], int.from_bytes(d[3 + i * 4:6 + i * 4], 'little')) for i in range(n)]
-    h = [int.from_bytes(d[0x1C00 + i * 4:0x1C04 + i * 4], 'little') for i in range(256)]
+    h = [int.from_bytes(d[0x1C00 + i * 4:0x1C04 + i * 4], 'little') for i in range(255)]
     return s, h
 
 

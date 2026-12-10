@@ -17,3 +17,18 @@ PY
   k=$((k+1))
 done
 rm -f "$OUT.lua"
+# decode into a PNG (no imaging library needed)
+python3 - "$OUT" <<'PY'
+import sys, struct, zlib
+d = open(sys.argv[1], 'rb').read()
+w, h, np = d[0] | d[1] << 8, d[2] | d[3] << 8, d[4] or 256
+pal = [d[5 + 3 * i:8 + 3 * i] for i in range(np)]
+px, i = [], 5 + 3 * np
+while i + 1 < len(d):
+    px += [pal[d[i]]] * (d[i + 1] + 1); i += 2
+rows = b''.join(b'\0' + b''.join(px[y * w:(y + 1) * w]) for y in range(h))
+def chunk(t, b): return struct.pack('>I', len(b)) + t + b + struct.pack('>I', zlib.crc32(t + b))
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) \
+    + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b'')
+open(sys.argv[1], 'wb').write(png)
+PY

@@ -15,7 +15,7 @@ local kicked = false
 emu.addEventCallback(function()
   if not kicked then kicked = true; clear(); emu.reset() end
 end, emu.eventType.endFrame)
-local frame, seed = 0, 12345
+local frame, seed, snap = 0, 12345, nil
 local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed end
 local dir, dirleft = nil, 0
 emu.addEventCallback(function()
@@ -43,8 +43,11 @@ end, emu.eventType.inputPolled)
 emu.addEventCallback(function()
   if not started then return end
   frame = frame + 1
-  if frame == F then
-    if SRC >= 0 then for a = 0, 0x1FFF do emu.write(a, emu.read(SRC + a, wram), sram) end end
+  if frame >= F then
+    if SRC >= 0 then
+      if not snap then snap = {}; for a = 0, 0x1FFF do snap[a] = emu.read(SRC + a, wram) end end
+      for a = 0, 0x1FFF do emu.write(a, snap[a], sram) end   -- rewrite until the stop takes effect
+    end
     emu.stop(0)
   end
 end, emu.eventType.endFrame)

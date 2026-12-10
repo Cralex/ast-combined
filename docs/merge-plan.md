@@ -71,7 +71,36 @@ Draft placement:
 - **SRAM:** one 8 KB bank at the ExHiROM SRAM location; 132 logged week 4 instructions
   address `$70:xxxx` directly and get rewritten (plus any indirect accesses found later).
 
-## 4. Next steps
+## 4. Week 4 in the 8 MB layout (test build, 2026-12-10)
+
+`tools/build_exhirom.py` converts week 4 to an 8 MB ExHiROM image (`build/ast_w4_exhirom.sfc`).
+It differs from the section 3 draft in one deliberate way: banks `$00`–`$3F` hold a **copy of
+the main game** instead of the intro. The main game calls and reads through the `$00`–`$3F`
+mirror banks in places (10 `JSL`s and 3 data reads in logged code; possibly more through
+pointers that can't be identified statically), and the copy keeps all of them working. The copy
+costs 2 MB. It can be reclaimed later by logging mirror-bank accesses during play.
+
+| Change | Count |
+|---|---|
+| Save RAM long addresses `$70:xxxx` → `$A0:6000 + (xxxx & $1FFF)` (the game relies on 8 KB mirroring, e.g. `$70:2414` = `$0414`) | 155 |
+| Save routine at `$80:8996` that sets the data bank to `$70` and uses short addresses | 1 bank load + 5 operands |
+| 24-bit pointer tables into save RAM at `$8C:EA12` and `$8C:EA1E` (file select) | 8 entries |
+| Intro/ending slideshow moved from `$C0+n:8000` to `$40+n:0000` (`JML` chain, `JSR`s, DMA bank and address) | 28 + 120 + 192 |
+
+`tools/extend.py` follows branches and calls statically from the code/data logs (about 11,000
+extra instructions for week 4), which found save accesses the playthroughs never reached.
+
+**Verification:** `tools/mesen/` runs both ROMs headless in Mesen2's test runner with identical
+scripted inputs from a cleared, reset console, and compares hashes of WRAM every 16 frames and
+of save RAM every 512 frames. Over 27,200 frames (intro, file select, new file, gameplay with
+periodic saves) WRAM and save RAM were identical, apart from values that hold remapped
+addresses: return addresses from the moved intro on the stack and save pointers in `$00`–`$0F`.
+Both are excluded from the hash. The harness is not perfectly repeatable (the emulator runs a
+few frames before the script attaches), so rerun a mismatch before trusting it.
+
+Still to check by hand: the full intro and ending slideshows, and continuing an existing save.
+
+## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
    overworld screens), the code that references it, and its format. Decide shared, per-week
