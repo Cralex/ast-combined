@@ -3,14 +3,14 @@
 -- palette (count, RGB triples; 0 means 256) and (index, run-1) pairs. Lua file access is off by
 -- default, so the data leaves through save RAM: one run per 8 KB chunk with CHUNK = 0, 1, ...
 -- Save RAM layout: [0..3] total encoded size, [4..5] chunk length, then the chunk.
-local F, CHUNK = __F__, __CHUNK__
+local F, CHUNK, KEEP = __F__, __CHUNK__, __KEEP__   -- KEEP: start from the existing save, stand still in play
 local wram, sram = emu.memType.snesWorkRam, emu.memType.snesSaveRam
 -- Deterministic start: the emulator may run a few frames before this script attaches, and RAM
 -- powers on random. Clear RAM, reset the console, and count frames from the reset.
 local started = false
 local function clear()
   for a = 0, 0x1FFFF do emu.write(a, 0, wram) end
-  for a = 0, 0x1FFF do emu.write(a, 0, sram) end
+  if not KEEP then for a = 0, 0x1FFF do emu.write(a, 0, sram) end end
 end
 emu.addEventCallback(function() clear(); started = true end, emu.eventType.reset)
 local kicked = false
@@ -30,7 +30,7 @@ emu.addEventCallback(function()
     if p == 0 then inp.start = true elseif p == 20 then inp.a = true end
   elseif mod == 0x0A then
     if frame % 60 == 0 then inp.start = true end
-  else
+  elseif not KEEP then
     if dirleft <= 0 then
       local d = rnd() % 4
       dir = ({ "up", "down", "left", "right" })[d + 1]

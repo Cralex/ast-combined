@@ -98,7 +98,14 @@ addresses: return addresses from the moved intro on the stack and save pointers 
 Both are excluded from the hash. The harness is not perfectly repeatable (the emulator runs a
 few frames before the script attaches), so rerun a mismatch before trusting it.
 
-Still to check by hand: the full intro and ending slideshows, and continuing an existing save.
+**Play-test (2026-12-10):** a week 3 save continued in the converted ROM without issue, through
+week 4's first dungeon and the sword upgrade. The original week 4 ROM then loaded the save the
+converted ROM wrote, and the two ROMs showed pixel-identical frames 1,500 frames after loading it
+(`tools/mesen/shot.sh` with a starting save). The save's checksum at `$0002`/`$0004` did not
+match its data, but no week ever reads it back, and saves written by the original week 4 ROM
+fail it too, because many routines write save RAM directly without updating it.
+
+Still to check by hand: the full intro and ending slideshows.
 
 ## 5. Next steps
 
