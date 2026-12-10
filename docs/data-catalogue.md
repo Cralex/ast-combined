@@ -88,8 +88,10 @@ So everything fits in 8 MB **even with** the 2 MB copy of the main game in banks
   The pointer tables are the only fixed addresses involved, so this is the same dispatch
   approach as the overworld.
 
-### Expansion tile maps (`$AA`–`$AF`)
+### Expansion tile maps (`$AA`–`$AF`): the indoor room layouts
 
+- **Contents:** the room layouts written by the restoration's Indoors patch. The Master Quest
+  Indoors patches confirm this (see below): almost everything they change is in these banks.
 - **Format:** 16-bit tile words. Several blocks of about 220 bytes sit at offsets
   `$xx20`–`$xxFE` within each `$100`, matching what the feasibility report described as floor
   data moved there from the satellite download memory.
@@ -137,6 +139,29 @@ So everything fits in 8 MB **even with** the 2 MB copy of the main game in banks
 - **Tile attributes (`$87`):** weeks 1–2 differ from weeks 3–4. These are tables next to the
   tile-detection code, which also differs. They go with that code's per-week port.
 - **Title and file select screens:** small tile maps. Per week, or keep week 4's.
+
+## Master Quest dungeons (optional second dungeon set)
+
+Each week's Master Quest Indoors patch (`indoors_wN_MQ.ips` from the site's `mqindoors.zip`)
+replaces the Official Indoors patch. Compared with your Official ROMs:
+
+| Week | Bytes the patch writes | Bytes that differ | Where |
+|---|---|---|---|
+| 1 | 23,365 | 2,904 | `$AA`–`$AF` |
+| 2 | 45,102 | 7,796 | `$AA`–`$AF` |
+| 3 | 56,865 | 10,187 | `$AA`–`$AF`, plus 2 bytes of code |
+| 4 | 61,687 | 11,112 | `$AA`–`$AF`, plus 2 bytes of code |
+
+- **Also changed:** the header title (`$80:FFCD`, cosmetic), and in weeks 3 and 4 one `JSR`
+  target at `$A0:8474` (`$86F0` → `$8700`, which skips a special case for room `$7C`).
+- **Space:** about 32 KB of differing bytes, under 190 KB even if every written range is
+  carried whole.
+- **Merge:** a second set of indoor room data per week, chosen by the same pointer-level
+  dispatch as the per-week data, plus one branch on a dungeon-set flag at `$A0:8474`.
+- **Dungeon-set flag:** belongs in the save file (one bit per file, kept when the file moves
+  to the next week), set when the player creates a new file.
+- **To check:** whether item placement in dungeons (week 4's Upgrade patch has separate
+  Official and MQ versions) needs a per-set variant too.
 
 ## Open items
 
