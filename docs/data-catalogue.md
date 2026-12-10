@@ -1,0 +1,150 @@
+# Week-specific data: catalogue (2026-12-10)
+
+What data weeks 1–3 need that week 4 doesn't have, what it is, how the game reaches it, and how
+the merged ROM can carry it. Week 4 is the base (see `docs/merge-plan.md`).
+
+## Method
+
+`tools/datamap.py` takes every ROM byte that each week read as data during the full
+playthroughs (the code/data logs in `cdl/`) and checks it against week 4:
+
+- **same:** week 4 has the same byte at the same address.
+- **moved:** week 4 has the same 16 bytes somewhere else.
+- **differs:** week-specific content.
+
+Areas are named from the Japanese *A Link to the Past* disassembly (jpdasm). AST keeps the
+Japanese data layout in banks `$80`–`$9F`. The expansion banks (`$A0`–`$BF`, added by the
+restoration patches) were identified by tracing the code that reads them
+(`tools/mesen/readers.lua`) and by searching for code that loads their bank numbers.
+
+Limits:
+
+- Only data that was read is counted. Content in places you never visited isn't counted, but
+  you covered every week thoroughly.
+- "Moved" uses 16-byte windows, so a few short matches are coincidences.
+
+## How much differs
+
+KB of data read during play that week 4 doesn't have at the same address:
+
+| Area | Week 1 | Week 2 | Week 3 |
+|---|---|---|---|
+| Overworld Map32 tables (`$83`, `$84`) | 19.8 | 22.7 | 27.0 |
+| Overworld screen data (`$8B`, `$8C:8000-B9FF`) | 11.0 | 15.6 | 17.1 |
+| Title / file select screens (`$8C:BA00+`) | 0.7 | 1.4 | 2.1 |
+| Overworld Map16 tiles (`$8F`) | 0.6 | 0.4 | 0.3 |
+| Tile attributes (`$87`) | 0.5 | 0.5 | 0 |
+| Dungeon sprite lists (`$89`) | 0.5 | 0.6 | 0.8 |
+| Dungeon rooms (`$8A`, `$9F`, including the pointer tables) | 3.1 | 3.3 | 3.6 |
+| Font (`$8E:8000`) | 0.2 | 0.2 | 0.2 |
+| Compressed graphics (`$91`–`$96`) | 6.0 | 3.8 | 5.2 |
+| Expansion tile maps (`$AA`–`$AF`) | 11.3 | 21.3 | 22.6 |
+| End-of-week screen (`$B2`–`$B3`) | 50.9 | 48.6 | 50.6 |
+| Graphics uploads (`$B8`) | 3.8 | 2.7 | 3.5 |
+| Dialogue text (`$BC`–`$BD`) | 0.4 | 0.4 | 0.4 |
+| **Main game total** | **≈ 109** | **≈ 122** | **≈ 134** |
+| Intro / ending slideshow (`$C0`–`$FF`) | 262 | 63 | 59 |
+
+The main game's week-specific data is small: about 365 KB for weeks 1–3 together. The earlier
+estimate of 3.6 MB (merge plan section 3) counted every unique 2 KB chunk of each image, much
+of which is never read or is the slideshow. The slideshow is the only large item. It is
+self-contained, so each week can keep its whole slideshow: 2.4 MB of unique slideshow content
+across all four weeks (feasibility report section 2).
+
+So everything fits in 8 MB **even with** the 2 MB copy of the main game in banks `$00`–`$3F`:
+
+- Free now: the lower halves of `$C0`–`$FF` (2 MB) and week 4's empty space (about 1.5 MB).
+- Needed: about 0.4 MB of main-game data, plus the weeks 1–3 slideshow content that week 4
+  lacks (at most about 2 MB).
+
+## What each area is and how the game reaches it
+
+### Overworld (`$82`, `$83`, `$84`, `$8B`, `$8C`, `$8F`)
+
+- **Format:** 160 compressed screens are expanded through the Map32 quadrant tables into Map16
+  tiles (decoded by `tools/overworld.py`).
+- **Per week:** each week rebuilt the dictionaries, so they differ throughout. Even the Map32
+  table addresses differ, for example top-right at `$83:B2FA`/`B330`/`B32A`/`B30C` for weeks
+  1–4.
+- **Reached by** long addresses in a few routines: the Map32 parser at `$82:EB00` (26–32
+  references) and the Map16 users (about 29). Two 160-entry pointer tables (`$82:EDA4`,
+  `$82:EF84`) are read by 8 instructions.
+- **Merge:** give each week its own copy of all overworld data (at most about 150 KB per week
+  if whole banks are copied, less with only the tables). Give it its own copy of these access
+  routines too, built from that week's own code, so the addresses inside are already right
+  for that week. They only need moving to where that week's copy lands. Week 4 code calls
+  them through a dispatch on the week number. This avoids re-encoding screens against week 4's
+  dictionaries (feasibility section 4), which would be harder to verify.
+
+### Dungeons (`$89`, `$8A`, `$9F`)
+
+- **Format:** the room object and door pointer tables (`$9F:8000`, `$9F:83C0`, 24-bit entries)
+  point to room tile data in `$9F` and `$8A`. Sprite lists in `$89` use ALttP's format
+  (y, x, id; `$FF` ends a list).
+- **Per week:** a few KB per week: the pointer tables plus the rooms that were rebuilt.
+- **Reached by** long addresses into the pointer tables (about 35 instructions) and the sprite
+  table (17).
+- **Merge:** per-week pointer tables, with each week's changed room data placed in free space.
+  The pointer tables are the only fixed addresses involved, so this is the same dispatch
+  approach as the overworld.
+
+### Expansion tile maps (`$AA`–`$AF`)
+
+- **Format:** 16-bit tile words. Several blocks of about 220 bytes sit at offsets
+  `$xx20`–`$xxFE` within each `$100`, matching what the feasibility report described as floor
+  data moved there from the satellite download memory.
+- **Reached by** a tile-map builder at `$80:EB0D`. It reads through 24-bit pointers in direct
+  page (`[$7C]`, `[$B7]`), so the bank comes from data, not from code.
+- **Merge:** per-week copies. To do: find where `$7C` and `$B7` are set (one place sets
+  `[$B7]` to `$8C:8000` at `$80:EB02`).
+
+### End-of-week screen (`$B2`–`$B3`)
+
+- **Contents:** in weeks 1–3, a full-screen picture plus its own display code at `$B3:F100`,
+  which uploads the picture from `$B3:E100` by DMA. It is entered by `JML $B3F000` from
+  `$A6:8F2F`. Week 4 keeps its ending code at the same addresses (the slideshow returns to
+  `$B2:8000`), so these banks can't be shared.
+- **Also read by** `$82:A01E`, which picks a graphics bank by the value of `$0414`
+  (`$B3` by default, else `$32`, `$62` or `$20`).
+- **Merge:** a per-week block of about 50 KB, plus a week dispatch at the `JML $B3F000`.
+
+### Graphics (`$91`–`$96`, `$B8`)
+
+- **Format:** compressed sheets, a few KB per week. Most of the bytes counted as "moved" here
+  are sheets shifted inside their banks.
+- **Reached by** the sheet pointer tables.
+- **`$B8`:** a routine at `$B8:8097` uploads graphics by DMA from bank `$B8`, using a table of
+  addresses at `$B8:8500` indexed by `$7FFFA0`.
+- **Merge:** per-week sheet pointer tables, with changed sheets in free space.
+
+### Text (`$BC`–`$BD`, font at `$8E:8000`)
+
+- **Dialogue:** at `$BC:8000`. At boot, `$9C:C097` scans all of it and builds a pointer to
+  every message at `$7F:71C0`. Only a few hundred bytes differ per week after allowing for
+  shifts.
+- **Merge:** per-week text blocks, selected by changing the start address that `$9C:C09C`
+  loads (`LDA #$8000` and `LDA #$00BC`). That one routine is the only reader.
+
+### Intro / ending slideshow (`$C0`–`$FF`)
+
+- **Per week:** each week has its own slideshow, built the same way as week 4's (already
+  relocated by `tools/build_exhirom.py`).
+- **Merge:** keep each week's whole slideshow and dispatch the two entry jumps (`$9C:D226`,
+  `$A8:8138`) by week. Share 32 KB banks that are identical across weeks.
+
+### Smaller items
+
+- **Tile attributes (`$87`):** weeks 1–2 differ from weeks 3–4. These are tables next to the
+  tile-detection code, which also differs. They go with that code's per-week port.
+- **Title and file select screens:** small tile maps. Per week, or keep week 4's.
+
+## Open items
+
+1. **Readers of the expansion banks.** The tracer (`tools/mesen/readers.lua`) only reaches
+   what its scripted inputs reach (the opening house and title). A harness that warps to every
+   dungeon entrance and overworld screen would cover all readers. It would also serve later
+   as a per-room comparison test of the merged ROM against each original week.
+2. **Graphics and room pointer tables:** confirm their addresses in each week (jpdasm names
+   give the Japanese layout; AST may have moved some).
+3. **Slideshow:** count identical 32 KB banks across the four weeks to fix the slideshow's
+   real size.

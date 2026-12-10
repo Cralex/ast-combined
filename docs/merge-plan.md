@@ -105,7 +105,8 @@ converted ROM wrote, and the two ROMs showed pixel-identical frames 1,500 frames
 match its data, but no week ever reads it back, and saves written by the original week 4 ROM
 fail it too, because many routines write save RAM directly without updating it.
 
-Still to check by hand: the full intro and ending slideshows.
+The intro slideshow looks and sounds correct in the converted ROM (checked by hand). Still to
+check: the ending.
 
 ## 5. Next steps
 
