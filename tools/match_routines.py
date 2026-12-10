@@ -50,16 +50,8 @@ def norm(ins):
     return toks
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('rom_a'); ap.add_argument('cdl_a')
-    ap.add_argument('rom_b'); ap.add_argument('cdl_b')
-    ap.add_argument('--report')
-    a = ap.parse_args()
-    ra, ca = D.load(a.rom_a, a.cdl_a.split(','))
-    rb, cb = D.load(a.rom_b, a.cdl_b.split(','))
-    RA = [(s, i, norm(i)) for s, i in routines(ra, ca)]
-    RB = [(s, i, norm(i)) for s, i in routines(rb, cb)]
+def match(RA, RB):
+    """RA, RB: lists of (start, instructions, normalised). Returns {k: (kind, c, ratio)}."""
     hb = defaultdict(list)
     for k, (s, i, n) in enumerate(RB):
         hb[hashlib.sha1('\n'.join(n).encode()).digest()].append(k)
@@ -71,7 +63,7 @@ def main():
             # prefer same address, else nearest
             c = min(cand, key=lambda c: abs(RB[c][0] - s))
             used_b.add(c); result[k] = ('exact', c, 1.0)
-    # fuzzy pass, bucketed by bank and length
+    # fuzzy pass, bucketed by length
     rest_b = [c for c in range(len(RB)) if c not in used_b]
     for k, (s, i, n) in enumerate(RA):
         if k in result:
@@ -93,6 +85,24 @@ def main():
             used_b.add(bc); result[k] = ('fuzzy', bc, best)
         else:
             result[k] = ('none', None, best)
+    return result
+
+
+def load_routines(rom_path, cdl_paths):
+    rom, cdl = D.load(rom_path, cdl_paths)
+    return rom, [(s, i, norm(i)) for s, i in routines(rom, cdl)]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('rom_a'); ap.add_argument('cdl_a')
+    ap.add_argument('rom_b'); ap.add_argument('cdl_b')
+    ap.add_argument('--report')
+    a = ap.parse_args()
+    _, RA = load_routines(a.rom_a, a.cdl_a.split(','))
+    _, RB = load_routines(a.rom_b, a.cdl_b.split(','))
+    result = match(RA, RB)
+    used_b = {c for kind, c, r in result.values() if c is not None}
     # summary
     by = defaultdict(lambda: [0, 0])
     for k, (kind, c, r) in result.items():
