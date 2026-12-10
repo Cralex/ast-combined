@@ -1,0 +1,19 @@
+#!/bin/sh
+# usage: shot.sh ROM FRAME OUT.png   (ROM's basename must not collide with a real save)
+ROM=$1; F=$2; OUT=$3; D=$(dirname "$0"); B=$(basename "$ROM"); B=${B%.*}
+SAVE="$HOME/Library/Application Support/Mesen2/Saves/$B.srm"
+: > "$OUT"; k=0
+while :; do
+  sed "s/__F__/$F/; s/__CHUNK__/$k/" "$D/shot.lua" > "$OUT.lua"
+  /Applications/Mesen.app/Contents/MacOS/Mesen --testRunner --timeout=300 "$OUT.lua" "$ROM" > /dev/null 2>&1
+  python3 - "$SAVE" "$OUT" <<'PY' || break
+import sys
+d = open(sys.argv[1], 'rb').read()
+n = int.from_bytes(d[:4], 'little'); l = d[4] | d[5] << 8
+with open(sys.argv[2], 'ab') as f: f.write(d[6:6 + l])
+import os
+sys.exit(0 if os.path.getsize(sys.argv[2]) < n else 1)
+PY
+  k=$((k+1))
+done
+rm -f "$OUT.lua"
