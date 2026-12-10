@@ -170,3 +170,11 @@ likely the week's own enemies and bosses), the week-specific `$9E`/`$9F` code an
 restoration code in `$A0`. Bank `$87` (Link's movement) shrank with each log: 2,007 unmatched
 instructions after the first dungeon, 1,140 after both, 452 now. Most of the apparent rewrite
 was code the earlier weeks' logs had covered but week 3's had not.
+
+### Week 4 (partial log, 2026-12-09)
+
+53,518 instructions logged so far. Compared with weeks 1–3 combined: 55% identical, 32%
+near-identical, 9% identical bytes not yet logged in the earlier weeks (or moved), and 4%
+(2,258 ins) with no routine-level match, of which 76% is made of 6-instruction runs seen in
+weeks 1–3. The unmatched code is in `$86` (504), `$87` (470), `$9F` (393), `$85` (178) and
+`$A0` (164): the same banks as weeks 2 and 3.
