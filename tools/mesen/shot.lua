@@ -4,6 +4,9 @@
 -- default, so the data leaves through save RAM: one run per 8 KB chunk with CHUNK = 0, 1, ...
 -- Save RAM layout: [0..3] total encoded size, [4..5] chunk length, then the chunk.
 local F, CHUNK, KEEP = __F__, __CHUNK__, __KEEP__   -- KEEP: start from the existing save, stand still in play
+-- WARP >= 0: once play has run for 60 frames, enter dungeon entrance WARP the way the overworld
+-- door code does ($9B:B837 in week 4), then count F from the warp instead of from reset.
+local WARP = __WARP__
 local wram, sram = emu.memType.snesWorkRam, emu.memType.snesSaveRam
 -- Deterministic start: the emulator may run a few frames before this script attaches, and RAM
 -- powers on random. Clear RAM, reset the console, and count frames from the reset.
@@ -18,13 +21,15 @@ emu.addEventCallback(function()
   if not kicked then kicked = true; clear(); emu.reset() end
 end, emu.eventType.endFrame)
 local frame, seed, out = 0, 12345, nil
+local warped, playing = nil, 0
 local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed end
 local dir, dirleft = nil, 0
 emu.addEventCallback(function()
   if not started then return end
   local mod = emu.read(0x10, wram)
   local inp = {}
-  -- AST modes: $00 intro/title, $01 file select, $03 play, $0A item menu
+  -- AST modes are JP ALttP's minus 4: $00 intro, $01 file select, $02 dungeon load, $03 dungeon,
+  -- $04 overworld load, $05 overworld, $0A item menu, $0B iris close
   if mod == 0x00 or mod == 0x01 then
     local p = frame % 40
     if p == 0 then inp.start = true elseif p == 20 then inp.a = true end
@@ -45,7 +50,20 @@ end, emu.eventType.inputPolled)
 emu.addEventCallback(function()
   if not started then return end
   frame = frame + 1
-  if frame >= F then
+  if WARP >= 0 then
+    if not warped then
+      local md = emu.read(0x10, wram)
+      if (md == 0x03 or md == 0x05) and emu.read(0x11, wram) == 0 then playing = playing + 1 else playing = 0 end
+      if playing >= 60 then
+        emu.write(0x010E, WARP, wram); emu.write(0x010F, 0, wram)
+        emu.write(0x010C, 0x02, wram); emu.write(0x11, 0, wram); emu.write(0x10, 0x0B, wram)
+        warped = frame
+      end
+      return
+    end
+    if frame - warped < F then return end
+  elseif frame < F then return end
+  do
     if not out then
       -- encode the exact frame buffer: palette + run-length of palette indices
       local buf = emu.getScreenBuffer()

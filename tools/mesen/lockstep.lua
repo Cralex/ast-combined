@@ -3,7 +3,7 @@
 -- Results are written into save RAM at the end (Lua file access is off by default), so read
 -- them from Mesen2's Saves/<rom>.srm:
 --   [0..1]  sample count N (little-endian)
---   then N x 4 bytes: module ($7E0010), 24-bit hash of WRAM $0000-$1FFF (minus scratch $0000-$000F, which holds pointers into the remapped save RAM, and the stack page $0100-$01FF) + $F000-$F4FF
+--   then N x 4 bytes: module ($7E0010), 24-bit hash of sound-port writes so far and of WRAM $0000-$1FFF (minus scratch $0000-$000F, which holds pointers into the remapped save RAM, and the stack page $0100-$01FF) + $F000-$F4FF
 --   at 0x1C00: up to 255 x 4 bytes: 32-bit hash of save RAM every 512 frames
 --   at 0x1FFC: 32-bit sum of bytes 0..0x1FFB (detects results overwritten by the game)
 local FRAMES = 30000
@@ -22,6 +22,16 @@ emu.addEventCallback(function()
 end, emu.eventType.endFrame)
 
 local frame, samples, shash, out = 0, {}, {}, nil
+-- Every value the game writes to the sound chip's ports ($2140-$2143), in order (not timed:
+-- the harness has a few frames of start-up jitter), folds into a hash mixed into each sample.
+local apu = 0
+local function onapu(addr, value)
+  if started then apu = (apu * 31 + (addr & 3) * 256 + value) & 0xFFFFFF end
+end
+for b = 0, 0x3F do
+  emu.addMemoryCallback(onapu, emu.callbackType.write, (b << 16) | 0x2140, (b << 16) | 0x2143)
+  emu.addMemoryCallback(onapu, emu.callbackType.write, ((b | 0x80) << 16) | 0x2140, ((b | 0x80) << 16) | 0x2143)
+end
 local seed = 12345
 local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed end
 
@@ -61,6 +71,7 @@ emu.addEventCallback(function()
     local h = hash_range(wram, 0x0010, 0x00FF, 0)
     h = hash_range(wram, 0x0200, 0x1FFF, h)
     h = hash_range(wram, 0xF000, 0xF4FF, h)
+    h = (h * 31 + apu) & 0xFFFFFF
     samples[#samples + 1] = { emu.read(0x10, wram), h }
   end
   if frame % 512 == 0 and #shash < 255 then

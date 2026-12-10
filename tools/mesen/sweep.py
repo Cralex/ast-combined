@@ -1,0 +1,35 @@
+"""Run sweep.lua on a ROM from a save and print the results.
+usage: sweep.py ROM SAVE.srm [--first N] [--last N] [--wait N] [--banks LO-HI]
+The ROM's basename must start with zt_ so that no real save is touched."""
+import sys, os, subprocess, argparse, shutil
+ap = argparse.ArgumentParser()
+ap.add_argument('rom'); ap.add_argument('save')
+ap.add_argument('--first', default='0'); ap.add_argument('--last', default='0x84')
+ap.add_argument('--wait', default='300'); ap.add_argument('--banks', default='A0-BF')
+a = ap.parse_args()
+name = os.path.splitext(os.path.basename(a.rom))[0]
+assert name.startswith('zt_'), 'use a zt_* copy of the ROM'
+saves = os.path.expanduser('~/Library/Application Support/Mesen2/Saves')
+dst = os.path.join(saves, name + '.srm')
+shutil.copy(a.save, dst)
+lo, hi = a.banks.split('-')
+here = os.path.dirname(os.path.abspath(__file__))
+lua = open(os.path.join(here, 'sweep.lua')).read()
+for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
+    lua = lua.replace(k, v)
+script = os.path.splitext(os.path.abspath(a.rom))[0] + '.sweep.lua'
+open(script, 'w').write(lua)
+subprocess.run(['/Applications/Mesen.app/Contents/MacOS/Mesen', '--testRunner', '--timeout=580', script, a.rom],
+               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+d = open(dst, 'rb').read()
+os.remove(dst); os.remove(script)
+n = d[0]
+print('# entrance mode room ow screenhash')
+for i in range(n):
+    r = d[0x10 + i * 8:0x18 + i * 8]
+    print(f'{r[0]:02X} {r[1]:02X} {r[2] | r[3] << 8:04X} {r[4]:02X} {int.from_bytes(r[5:8], "little"):06X}')
+m = d[0x800] | d[0x801] << 8
+print(f'# readers ({m})')
+for i in range(m):
+    o = 0x802 + i * 6
+    print(f'R {int.from_bytes(d[o:o + 3], "little"):06X} ${d[o + 3]:02X}:{d[o + 4] | d[o + 5] << 8:04X}')

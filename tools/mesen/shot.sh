@@ -1,12 +1,13 @@
 #!/bin/sh
 # usage: shot.sh ROM FRAME OUT.png [INIT.srm]   (ROM's basename must not collide with a real save)
 # With INIT.srm, each run starts from a copy of that save and Link stands still once in play.
+# WARP=n in the environment enters dungeon entrance n once play starts; FRAME then counts from the warp.
 ROM=$1; F=$2; OUT=$3; INIT=$4; KEEP=false; [ -n "$INIT" ] && KEEP=true; D=$(dirname "$0"); B=$(basename "$ROM"); B=${B%.*}
 SAVE="$HOME/Library/Application Support/Mesen2/Saves/$B.srm"
 : > "$OUT"; k=0
 while :; do
   [ -n "$INIT" ] && cp "$INIT" "$SAVE"
-  sed "s/__F__/$F/; s/__CHUNK__/$k/; s/__KEEP__/$KEEP/" "$D/shot.lua" > "$OUT.lua"
+  sed "s/__F__/$F/; s/__CHUNK__/$k/; s/__KEEP__/$KEEP/; s/__WARP__/${WARP:--1}/" "$D/shot.lua" > "$OUT.lua"
   /Applications/Mesen.app/Contents/MacOS/Mesen --testRunner --timeout=300 "$OUT.lua" "$ROM" > /dev/null 2>&1
   python3 - "$SAVE" "$OUT" <<'PY' || break
 import sys
