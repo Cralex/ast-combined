@@ -108,6 +108,26 @@ fail it too, because many routines write save RAM directly without updating it.
 The intro slideshow looks and sounds correct in the converted ROM (checked by hand). Still to
 check: the ending.
 
+## 5a. Review of the edited code (2026-12-10)
+
+`tools/hunks.py` sorts the edited hunks from `weekmap.py` into kinds. Counts are hunks for
+weeks 1/2/3 against week 4:
+
+| Kind | Hunks | What it is | Handling |
+|---|---|---|---|
+| Constant | 124/128/82 | Addresses and ID numbers in each week's own data: Map16 tile numbers (`$82:E325`, `$8F:F3F0`, `$9B:B84E`), pointers built from two immediates (`ADC #lo / LDA #hi`, bank `$9F`), data that moved by 2 bytes (`$8A`), the end-of-week screen's bank (`$B3` in weeks 1–3, `$B7` in week 4), slideshow DMA banks | Goes with the per-week data: each week's copy of its data-access routines carries its own values |
+| Added in week 4 | 35/33/29 (53 routines) | New behaviour and fixes, mostly in player (`$87`) and sprite code (`$85`, `$86`, `$88`, `$89`) | Keep for all weeks unless testing shows otherwise |
+| Removed in week 4 | 28/27/20 (50 routines) | Behaviour earlier weeks have, e.g. bottle cycling in the item menu (`$8A:C840`) and an item effect in weeks 2–3 (`$88:B9D3`) | Week 4's version by default; a week gets its own routine back where its content needs it |
+| Rewritten | 29/20/14 (37 routines) | Same | Same |
+| Hook in week 4 | 6/6/5 (7 routines) | Week 4 calls restoration-patch code (`$A0`–`$BF` or the `$20`–`$3F` mirror) where earlier weeks run inline code, e.g. on overworld screen changes (`$82:E0A5`) | Keep; check that the hooked code doesn't assume week 4's map |
+| Hook in weeks 1–3 | 5/0/1 | The reverse | Review with the routine |
+| Other | ≤ 10 per week | The week number at `$80:8041`, scratch-register differences, routine-boundary artefacts | Nothing to do |
+
+Reading every structural edit by hand would be slow and error-prone. Testing settles it more
+reliably: build one week's data onto the week 4 engine, then compare against the original week
+with the room sweep and the lockstep run from the same save. Each divergence points at a
+routine that needs that week's own version.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
