@@ -7,6 +7,10 @@ local F, CHUNK, KEEP = __F__, __CHUNK__, __KEEP__   -- KEEP: start from the exis
 -- WARP >= 0: once play has run for 60 frames, enter dungeon entrance WARP the way the overworld
 -- door code does ($9B:B837 in week 4), then count F from the warp instead of from reset.
 local WARP = __WARP__
+-- ROOM >= 0 (with WARP set): replace the room the entrance loads, right after the loader
+-- stores it (STA $A0 at $82:D008; ROOMHOOK is $82:D00A, or $02:D00A for a low-bank week).
+local ROOM, ROOMHOOK = __ROOM__, __ROOMHOOK__
+
 -- HALF: sample every other pixel and row (128x120), so the image fits one chunk and the run
 -- need not repeat exactly (merged builds aren't frame-exact against their original).
 local HALF = __HALF__
@@ -25,6 +29,14 @@ emu.addEventCallback(function()
 end, emu.eventType.endFrame)
 local frame, seed, out = 0, 12345, nil
 local warped, playing = nil, 0
+if ROOM >= 0 then
+  emu.addMemoryCallback(function()
+    if warped then
+      emu.write(0xA0, ROOM & 0xFF, wram); emu.write(0xA1, ROOM >> 8, wram)
+      emu.write(0x048E, ROOM & 0xFF, wram); emu.write(0x048F, ROOM >> 8, wram)
+    end
+  end, emu.callbackType.exec, ROOMHOOK, ROOMHOOK)
+end
 local lastmode, inmode = -1, 0
 local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed end
 local dir, dirleft = nil, 0

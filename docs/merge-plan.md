@@ -229,6 +229,26 @@ after the XL bag, all caused by the overlapping graphics tables.
   through the known pointer tables (graphics sheets, overworld screens, rooms, text). Week 3
   now shares its 14 identical data-only banks with week 4.
 
+## 5d. Sharing between week 3 and week 4 (2026-12-11)
+
+- **Shared banks:** week 3 uses week 4's fast copy for 18 banks: 14 identical data banks, plus
+  4 code banks through 78 automatically generated week hooks (`tools/hooks.py`). Week 3 now
+  needs 46 of the 64 windows. Banks with differing data, including bytes no playthrough
+  logged (graphics copied by DMA don't show as reads), aren't shared.
+- **Neutral routines:** about 320 routines are identical in both weeks and touch nothing
+  week-specific, so week 3 calls week 4's copy (e.g. the jump-table helper `$80:8801`).
+- **Bugs that testing found, all fixed:**
+  - A split table's bank part ran over the save check's constant `$55AA` (`$8C:E3A9`), so
+    every save looked invalid. Tables now end before any other data access.
+  - Graphics-sheet entries that the week 3 playthrough never loaded kept week 4's banks, so
+    some sprites showed week 4's graphics. Now every bank entry of a split table moves.
+  - Week 4's room tables pointed through the low mirror into week 3's rooms.
+  - Some "neutral" routines set their own data bank and read week 4's tables.
+- **Verification:** the merged image booted into week 4 matched the original week 4 in all
+  1,700 lockstep samples, with save RAM identical. In week 3, 134 of 144 rooms give the
+  original's exact fingerprint. The other 10 look identical in screenshots; the difference
+  comes from animation or enemy timing, because week 3 runs slower from the windows.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
