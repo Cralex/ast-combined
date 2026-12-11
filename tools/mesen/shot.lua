@@ -7,6 +7,9 @@ local F, CHUNK, KEEP = __F__, __CHUNK__, __KEEP__   -- KEEP: start from the exis
 -- WARP >= 0: once play has run for 60 frames, enter dungeon entrance WARP the way the overworld
 -- door code does ($9B:B837 in week 4), then count F from the warp instead of from reset.
 local WARP = __WARP__
+-- HALF: sample every other pixel and row (128x120), so the image fits one chunk and the run
+-- need not repeat exactly (merged builds aren't frame-exact against their original).
+local HALF = __HALF__
 local wram, sram = emu.memType.snesWorkRam, emu.memType.snesSaveRam
 -- Deterministic start: the emulator may run a few frames before this script attaches, and RAM
 -- powers on random. Clear RAM, reset the console, and count frames from the reset.
@@ -69,6 +72,11 @@ emu.addEventCallback(function()
       local buf = emu.getScreenBuffer()
       local w = 256
       local h = #buf // w
+      if HALF then
+        local small = {}
+        for y = 0, h - 1, 2 do for x = 0, w - 1, 2 do small[#small + 1] = buf[y * w + x + 1] end end
+        buf, w, h = small, 128, (h + 1) // 2
+      end
       local pal, pidx, idx = {}, {}, {}
       for i = 1, #buf do
         local c = buf[i] % 16777216

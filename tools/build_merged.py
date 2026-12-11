@@ -32,6 +32,48 @@ def sram_addr(a):
     return 0xA00000 | 0x6000 | (a & 0x1FFF)
 
 
+_SLIDES = {}
+
+
+def slide_banks(rom):
+    return [b for b in range(0x40, 0x80) if rom[b * 0x8000 + 0x7000:b * 0x8000 + 0x7003] == SIG]
+
+
+def transplant_slide_code(rom, cdl, week):
+    """Every slide bank carries its own copy of the slideshow program at $F000-$FFFF, differing
+    only in slide-specific values. The logs cover only the copies that ran (week 3's intro was
+    mostly skipped), so code flags are copied from the most similar logged copy, in week 4 or
+    the same week, instruction by instruction where the opcode bytes match."""
+    if not _SLIDES:
+        r4, c4 = D.load(f'{ROOT}/bszelda_ast4.smc', sorted(glob.glob(f'{ROOT}/cdl/week4*.cdl')))
+        _SLIDES['donors'] = [(r4, c4, b) for b in slide_banks(r4)]
+    donors = _SLIDES['donors'] + [(rom, cdl, b) for b in slide_banks(rom)]
+    added = 0
+    for b in slide_banks(rom):
+        base = b * 0x8000 + 0x7000
+        seg = rom[base:base + 0x1000]
+        for dr, dc, db in sorted(donors, key=lambda d: sum(x != y for x, y in zip(seg, d[0][d[2] * 0x8000 + 0x7000:d[2] * 0x8000 + 0x8000]))):
+            dbase = db * 0x8000 + 0x7000
+            if (dr, db) == (rom, b) or not any(dc[dbase + i] & D.CODE for i in range(0x1000)):
+                continue
+            i = 0
+            while i < 0x1000:
+                f = dc[dbase + i]
+                if not f & D.CODE:
+                    i += 1
+                    continue
+                op, m, mode, length, operand = D.decode(dr, dbase + i, f)
+                if seg[i] == dr[dbase + i] and i + length <= 0x1000:
+                    for k in range(length):
+                        if not cdl[base + i + k] & D.CODE:
+                            cdl[base + i + k] |= dc[dbase + i + k] & (D.CODE | D.MF | D.XF | D.JUMP | D.SUB)
+                            added += 1
+                i += length
+            break
+    if added:
+        print(f'week {week}: slideshow code flags copied from logged copies: {added} bytes')
+
+
 class Week:
     def __init__(self, week, low):
         self.week, self.low = week, low      # low: main game in $00-$3F, slideshow in $C0-$FF
@@ -41,6 +83,7 @@ class Week:
         if week == 4:
             seeds.append((D.lorom_pc(0xA48820), D.MF | D.XF))
         self.rom = rom
+        transplant_slide_code(rom, cdl, week)
         self.cdl, added = E.extend(rom, cdl, seeds)
         self.ins = list(D.sweep(rom, self.cdl))
         print(f'week {week}: {len(self.ins)} instructions ({added} code bytes found statically)')
@@ -261,7 +304,7 @@ def patch(W, out, counts):
     # whose value was loaded from a table just before. The table's bank bytes are rewritten.
     regs = {'STA': 'A', 'STX': 'X', 'STY': 'Y', 'PHA': 'A'}
     loads = {'LDA': 'A', 'LDX': 'X', 'LDY': 'Y'}
-    tables = {}
+    tables, parts = {}, set()
     for k, (pc, f, op, m, mode, length, operand) in enumerate(ins):
         if m not in regs:
             continue
@@ -302,8 +345,13 @@ def patch(W, out, counts):
                         near[x[6]] = x
                 shape = None
                 for d in range(1, 0x400):
-                    if any(oj + a * d in near and oj + b * d in near for a, b in ((-1, -2), (1, 2), (-1, 1))):
-                        shape = ('split', d, 1); break
+                    for a, b in ((-1, -2), (1, 2), (-1, 1)):
+                        if oj + a * d in near and oj + b * d in near:
+                            shape = ('split', d, 1)
+                            parts.update((t - oj) + x for x in (oj, oj + a * d, oj + b * d))
+                            break
+                    if shape:
+                        break
                 bankpos = oj + byte
                 lo16 = near.get(bankpos - 2)
                 if shape is None and lo16 is not None and not lo16[1] & D.MF:
@@ -319,6 +367,11 @@ def patch(W, out, counts):
         tables = {}
     for t, (kind, count, stride) in sorted(tables.items()):
         p0 = D.lorom_pc(t)
+        # a table ends where another table part begins (e.g. the graphics sheet tables at
+        # $8E:8000 and $8E:8073 overlap: the second set is the first shifted by $73 entries)
+        later = [x for x in parts if t < x < t + 0x400 and x >> 16 == t >> 16]
+        if count and later:
+            count = min(count, min(later) - t)
         changed, n = [], 0
 
         def fix(q):
