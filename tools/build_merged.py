@@ -23,6 +23,7 @@ import sys, glob, argparse
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 import dis65816 as D
 import extend as E
+import hooks as H
 
 ROOT = __file__.rsplit('/', 2)[0]
 SIG = b'\x78\x18\xfb'          # SEI : CLC : XCE at $F000 of every slideshow code bank
@@ -78,6 +79,8 @@ class Week:
     def __init__(self, week, low):
         self.week, self.low = week, low      # low: main game in $00-$3F, slideshow in $C0-$FF
         self.shared = set()                  # LoROM banks n that use week 4's copy at $80+n
+        self.place_all = False               # while building the scratch image: place every bank
+        self.neutral = set()                 # routines (SNES addresses) callable in week 4's copy
         rom, cdl = D.load(f'{ROOT}/bszelda_ast{week}.smc', sorted(glob.glob(f'{ROOT}/cdl/week{week}*.cdl')))
         seeds = [(b * 0x8000 + 0x7000, D.MF | D.XF) for b in range(0x40, 0x80)
                  if rom[b * 0x8000 + 0x7000:b * 0x8000 + 0x7003] == SIG]
@@ -93,8 +96,8 @@ class Week:
     def file_offset(self, pc):
         bank, off = pc >> 15, pc & 0x7FFF
         if bank < 0x40:
-            if bank in self.shared:
-                return None                  # week 4's identical copy serves this week too
+            if bank in self.shared and not self.place_all:
+                return None                  # week 4's copy serves this week too
             return (0x400000 if self.low else 0) + bank * 0x10000 + 0x8000 + off
         return (0 if self.low else 0x400000) + (bank - 0x40) * 0x10000 + off
 
@@ -195,7 +198,10 @@ def patch(W, out, counts):
             continue
         # 24-bit operands
         if mode in ('long', 'longx'):
-            a = W.address(operand)
+            if W.low and m in ('JSL', 'JML') and (operand | 0x800000) in W.neutral:
+                a = operand | 0x800000                # call week 4's identical copy
+            else:
+                a = W.address(operand)
             if a is not None and a != operand:
                 put(pc, length, a); note('long address')
             continue
@@ -482,27 +488,286 @@ def share(W, W4):
     print(f'week {W.week} shares {len(shared)} banks with week 4: ' + ' '.join(f'${b | 0x80:02X}' for b in sorted(shared)))
 
 
+def neutral_routines(W4, WN, shared):
+    """Routines week N can call in week 4's copy: same address and bytes in both weeks, and
+    nothing week-specific inside: no long or absolute ROM data access outside shared banks, no
+    bank numbers loaded, no in-bank jump tables, and every routine they call is neutral too.
+    Example: the jump-table helper at $80:8801, which reads its table from the caller."""
+    def split(ins):
+        out, cur, start = {}, [], None
+        for x in ins:
+            pc, f = x[0], x[1]
+            if pc >> 15 >= 0x40:
+                continue
+            if (f & D.SUB) or start is None or (pc >> 15) != (start >> 15):
+                if cur:
+                    out[start] = cur
+                cur, start = [], pc
+            cur.append(x)
+        if cur:
+            out[start] = cur
+        return out
+    R4, RN = split(W4.ins), split(WN.ins)
+    cand = {}
+    for st, ins in R4.items():
+        other = RN.get(st)
+        if not other or [x[0] for x in other] != [x[0] for x in ins]:
+            continue
+        end = ins[-1][0] + ins[-1][5]
+        if W4.rom[st:end] != WN.rom[st:end]:
+            continue
+        cand[st] = ins
+    def ok_static(ins):
+        for k, (pc, f, op, m, mode, length, o) in enumerate(ins):
+            if m == '???' or mode == 'bm' or mode in ('absxi', 'absi') and m == 'JMP' and (pc >> 15) not in shared:
+                return False
+            if mode in ('abs', 'absx', 'absy') and o is not None and o >= 0x8000 and m not in ('JSR', 'JMP'):
+                return False
+            if mode in ('long', 'longx') and D.is_rom(o) and m not in ('JSL', 'JML'):
+                if ((o >> 16) & 0x7F) < 0x40 and ((o >> 16) & 0x3F) not in shared:
+                    return False
+                if ((o >> 16) & 0x7F) >= 0x40:
+                    return False
+            if mode in ('imm8', 'immM', 'immX') and o is not None:
+                v = o & 0xFF
+                if 0x80 <= v <= 0xFF or (length == 3 and 0x80 <= (o >> 8) <= 0xFF):
+                    nxt = ins[k + 1][3] if k + 1 < len(ins) else ''
+                    if nxt in ('STA', 'STX', 'STY', 'PHA', 'PHX', 'PHY'):
+                        return False
+        return True
+    neutral = {st for st, ins in cand.items() if ok_static(ins)}
+    while True:
+        drop = set()
+        for st in neutral:
+            for pc, f, op, m, mode, length, o in cand[st]:
+                if m in ('JSL', 'JML') and mode == 'long' and D.is_rom(o) and ((o >> 16) & 0x7F) < 0x40:
+                    t = D.lorom_pc(o)
+                    if (t >> 15) not in shared and t not in neutral:
+                        drop.add(st); break
+                if m in ('JSR', 'JMP') and mode == 'abs':
+                    t = (pc & ~0x7FFF) | (o & 0x7FFF)
+                    if (t >> 15) not in shared and t not in neutral and t not in {x[0] for x in cand[st]}:
+                        drop.add(st); break
+        if not drop:
+            break
+        neutral -= drop
+    return {D.lorom_snes(st) for st in neutral}
+
+
+def lorom_view(buf, W):
+    """The week's 4 MB LoROM image as it stands in an 8 MB buffer (main game only)."""
+    img = bytearray(0x200000)
+    for n in range(0x40):
+        o = W.file_offset(n * 0x8000)
+        img[n * 0x8000:(n + 1) * 0x8000] = buf[o:o + 0x8000]
+    return img
+
+
+def hook_bank(n, W4, WN, img4, imgN, out, free):
+    """Hook every difference between the two rewritten copies of LoROM bank n into week 4's
+    copy in out. Returns (hooks, reason): reason is None on success."""
+    lo = n * 0x8000
+    diff = [i for i in range(lo, lo + 0x8000) if img4[i] != imgN[i]]
+    # Instruction starts in each week, borrowing the other week's logged instructions where
+    # one week never ran that code and holds the same opcode byte there.
+    hi = lo + 0x8000
+    f4 = bytearray(W4.cdl[lo:hi]); fN = bytearray(WN.cdl[lo:hi])
+    for own, other, rown, roth in ((f4, fN, img4, imgN), (fN, f4, imgN, img4)):
+        for q in range(0x8000):
+            if other[q] & D.CODE and not own[q] & D.CODE and rown[lo + q] == roth[lo + q]:
+                own[q] |= other[q] & (D.CODE | D.MF | D.XF)
+
+    def starts_of(img, flags):
+        st, q = {}, 0
+        while q < 0x8000:
+            fl = flags[q]
+            if not fl & D.CODE:
+                q += 1
+                continue
+            op, m, mode, length, operand = D.decode(img, lo + q, fl)
+            st[lo + q] = (lo + q, fl, op, m, mode, length, operand)
+            q += length
+        return st
+    starts4, startsN = starts_of(img4, f4), starts_of(imgN, fN)
+    both = sorted(set(starts4) & set(startsN))
+    import bisect
+
+    def walk(starts, a, limit):
+        """Instruction boundaries reached from a by following one week's instruction chain."""
+        seen, q = set(), a
+        while q <= limit:
+            seen.add(q)
+            x = starts.get(q)
+            if x is None:
+                break
+            q += x[5]
+        seen.add(q)
+        return seen
+
+    def region_for(p):
+        """A hook range [a, b) covering byte p: whole instructions in both weeks, at least 4
+        bytes, with no branch target after its first byte. Tries nearby starts."""
+        k = bisect.bisect_right(both, p) - 1
+        for a in [both[j] for j in range(k, max(k - 6, -1), -1)]:
+            if p - a > 24:
+                break
+            ends = sorted(walk(starts4, a, p + 32) & walk(startsN, a, p + 32))
+            for b in ends:
+                if b <= p or b - a < 4:
+                    continue
+                if not all(q in starts4 or not (W4.cdl[q] & D.CODE) for q in [a]):
+                    break
+                if any((W4.cdl[q] | WN.cdl[q]) & (D.JUMP | D.SUB) for q in range(a + 1, b)):
+                    break
+                return a, b
+        return None
+
+    regions, i = [], 0
+    while i < len(diff):
+        p = diff[i]
+        f4, fN = W4.cdl[p], WN.cdl[p]
+        if not (f4 | fN) & D.CODE:
+            if (f4 | fN) & D.DATA:
+                return 0, f'data differs at {D.lorom_snes(p):06X}'
+            i += 1                                            # never read in either week
+            continue
+        r = region_for(p)
+        if r is None:
+            return 0, f'no safe hook range around {D.lorom_snes(p):06X}'
+        a, b = r
+        while i < len(diff) and diff[i] < b:
+            i += 1
+        if regions and regions[-1][1] > a:
+            return 0, f'overlapping hooks at {D.lorom_snes(a):06X}'
+        regions.append([a, b])
+    hooks = 0
+    for a, b in regions:
+        variants = {}
+        for wk, W, img, starts in ((4, W4, img4, starts4), (WN.week, WN, imgN, startsN)):
+            code, q = [], a
+            while q < b:
+                x = starts.get(q)
+                if x is None:
+                    return 0, f'week {wk}: no instruction at {D.lorom_snes(q):06X}'
+                op, m, mode, length, operand = x[2], x[3], x[4], x[5], x[6]
+                code.append((D.lorom_snes(q), bytes(img[q:q + length]), m, mode, length, operand))
+                q += length
+            variants[wk] = code
+        same_bank = any(m in ('JSR', 'JMP') and mode in ('abs', 'absxi', 'absi') for c in variants.values() for _, _, m, mode, _, _ in c)
+        size = 40 + sum(len(r) + 4 for c in variants.values() for _, r, *_ in c)
+        spc = free.alloc(size, n if same_bank else None)
+        if spc is None:
+            spc = free.alloc(size, n)
+        if spc is None:
+            return 0, f'no free space for hook at {D.lorom_snes(a):06X}'
+        stub_snes = D.lorom_snes(spc)
+        rel = {}
+        for wk, code in variants.items():
+            r = H.relocate(code, code[0][0], stub_snes)
+            if r is None:
+                return 0, f'week {wk}: instructions at {D.lorom_snes(a):06X} cannot move'
+            rel[wk] = r
+        stub = H.stub_bytes(rel, D.lorom_snes(b), stub_snes)
+        if stub is None or len(stub) > size:
+            return 0, f'stub too large at {D.lorom_snes(a):06X}'
+        so = W4.file_offset(spc)
+        out[so:so + len(stub)] = stub
+        o = W4.file_offset(a)
+        out[o:o + 4] = b'\x5c' + stub_snes.to_bytes(3, 'little')
+        out[o + 4:o + (b - a)] = b'\xea' * (b - a - 4)
+        hooks += 1
+    return hooks, None
+
+
+def build(W4, WN, hooked):
+    """One attempt: week 4 in place, week N in the low banks sharing the identical banks and
+    the banks in hooked. Returns (out, failures {bank: reason})."""
+    out = bytearray(b'\xff' * 0x800000)
+    WN.shared = WN.identical | hooked
+    WN.neutral = neutral_routines(W4, WN, WN.shared)
+    print(f'week {WN.week}: {len(WN.neutral)} routines callable in week 4\'s copy')
+    for W in (W4, WN):
+        W.sram_db = []
+    W4.place_all = False
+    for n in range(0x80):
+        o = W4.file_offset(n * 0x8000)
+        out[o:o + 0x8000] = W4.rom[n * 0x8000:(n + 1) * 0x8000]
+    counts = {}
+    patch(W4, out, counts)
+    print(f'week 4: ' + ', '.join(f'{k} {v}' for k, v in counts.items()))
+    # week N: rewrite every bank into a scratch image, then take what it needs
+    scratch = bytearray(b'\xff' * 0x800000)
+    WN.place_all = True
+    for n in range(0x80):
+        o = WN.file_offset(n * 0x8000)
+        scratch[o:o + 0x8000] = WN.rom[n * 0x8000:(n + 1) * 0x8000]
+    counts = {}
+    patch(WN, scratch, counts)
+    print(f'week {WN.week}: ' + ', '.join(f'{k} {v}' for k, v in counts.items()))
+    img4, imgN = lorom_view(out, W4), lorom_view(scratch, WN)
+    WN.place_all = False
+    for n in range(0x80):
+        o = WN.file_offset(n * 0x8000)
+        src = n * 0x8000
+        if n < 0x40:
+            so = 0x400000 + n * 0x10000 + 0x8000
+            if o is None:                     # shared: the window stays empty (STP)
+                out[so:so + 0x8000] = b'\xdb' * 0x8000
+            else:
+                out[so:so + 0x8000] = scratch[so:so + 0x8000]
+        else:
+            so = (n - 0x40) * 0x10000
+            out[so:so + 0x8000] = scratch[so:so + 0x8000]
+    free = H.FreeSpace(W4.rom, W4.cdl, out, W4.file_offset)
+    failures, total = {}, 0
+    for n in sorted(hooked):
+        k, why = hook_bank(n, W4, WN, img4, imgN, out, free)
+        if why:
+            failures[n] = why
+        else:
+            total += k
+            print(f'  ${n | 0x80:02X}: shared with {k} hooks')
+    return out, failures, total
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--week', type=int, required=True)
     ap.add_argument('--out')
+    ap.add_argument('--no-hooks', action='store_true', help='share only identical data banks')
+    ap.add_argument('--boot', type=int, help='week the vectors start (default: --week); 4 for week 4')
     a = ap.parse_args()
-    out = bytearray(b'\xff' * 0x800000)
-    weeks = [Week(4, False), Week(a.week, True)]
-    share(weeks[1], weeks[0])
-    for W in weeks:
-        W.sram_db = []
-        for n in range(0x80):
-            o = W.file_offset(n * 0x8000)
-            if o is None:                   # shared: leave the window empty, as STP opcodes
-                o = 0x400000 + n * 0x10000 + 0x8000
-                out[o:o + 0x8000] = b'\xdb' * 0x8000
+    W4, WN = Week(4, False), Week(a.week, True)
+    share(WN, W4)
+    WN.identical = set(WN.shared)
+    # candidates: banks that differ from week 4 in fewer than 600 bytes (except $80, which
+    # holds the vectors' window and the interrupt handlers)
+    hooked = set()
+    if not a.no_hooks:
+        for n in range(1, 0x40):
+            if n in WN.identical:
                 continue
-            out[o:o + 0x8000] = W.rom[n * 0x8000:(n + 1) * 0x8000]
-    for W in weeks:
-        counts = {}
-        patch(W, out, counts)
-        print(f'week {W.week}: ' + ', '.join(f'{k} {v}' for k, v in counts.items()))
+            d = sum(x != y for x, y in zip(WN.rom[n * 0x8000:(n + 1) * 0x8000], W4.rom[n * 0x8000:(n + 1) * 0x8000]))
+            if d < 600:
+                hooked.add(n)
+    while True:
+        out, failures, total = build(W4, WN, hooked)
+        if not failures:
+            break
+        for n, why in sorted(failures.items()):
+            print(f'  ${n | 0x80:02X}: not shared ({why})')
+        hooked -= set(failures)
+    print(f'week {a.week} uses week 4\'s copy of {len(WN.shared)} banks ({len(hooked)} with {total} hooks); '
+          f'{64 - len(WN.shared)} windows used')
+
+    # The vectors (in the $00:FFxx window, i.e. week N's copy of bank $80) jump to week N's
+    # reset, NMI and IRQ code. --boot 4 points them at week 4's instead.
+    if a.boot == 4:
+        for at, tgt in ((0xFFA1, 0x80814A), (0xFFA5, 0x808000), (0xFFA9, 0x80835D)):
+            o = 0x400000 + at
+            if out[o] != 0x5C:
+                sys.exit(f'unexpected vector stub at $00:{at:04X}')
+            out[o + 1:o + 4] = tgt.to_bytes(3, 'little')
 
     # header: CPU $00:FFC0 (ExHiROM) and the old LoROM spot in week 4's bank $80
     for base in (0x40FFC0, 0x00FFC0):
@@ -512,9 +777,10 @@ def main():
     s = sum(out) & 0xFFFF
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x1C:base + 0x20] = (s ^ 0xFFFF).to_bytes(2, 'little') + s.to_bytes(2, 'little')
-    path = a.out or f'{ROOT}/build/ast_merged_w{a.week}.sfc'
+    boot = a.boot or a.week
+    path = a.out or f'{ROOT}/build/ast_merged_w{a.week}' + ('_boot4' if boot == 4 else '') + '.sfc'
     open(path, 'wb').write(out)
-    print(f'wrote {path} (checksum {s:04X}); boots into week {a.week}')
+    print(f'wrote {path} (checksum {s:04X}); boots into week {boot}')
 
 
 if __name__ == '__main__':

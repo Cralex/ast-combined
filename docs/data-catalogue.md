@@ -69,7 +69,13 @@ So everything fits in 8 MB **even with** the 2 MB copy of the main game in banks
 - **Reached by** long addresses in a few routines: the Map32 parser at `$82:EB00` (26–32
   references) and the Map16 users (about 29). Two 160-entry pointer tables (`$82:EDA4`,
   `$82:EF84`) are read by 8 instructions.
-- **Merge:** give each week its own copy of all overworld data (at most about 150 KB per week
+- **Decided (2026-12-10): option 2 wherever possible.** All weeks use week 4's overworld data
+  and code, plus per-week overrides for the few screens that differ (week 3: 8, week 2: 23,
+  week 1: 59), re-encoded against week 4's Map32/Map16 dictionaries, with any missing tile
+  combinations appended. An overworld screen sweep checks every screen's final tiles and
+  collision against the original week. Week 4's code then fits every week, including its
+  hard-coded Map16 numbers (e.g. `$82:E325`).
+- **Earlier option:** give each week its own copy of all overworld data (at most about 150 KB per week
   if whole banks are copied, less with only the tables). Give it its own copy of these access
   routines too, built from that week's own code, so the addresses inside are already right
   for that week. They only need moving to where that week's copy lands. Week 4 code calls
