@@ -185,6 +185,44 @@ any other bank need no change between weeks.
 5. **Test** each week's mode against its original week with the room sweep (screen
    fingerprints) and a lockstep run from the same save, then by play.
 
+## 5c. Proof of concept: week 3 and week 4 in one image (2026-12-10)
+
+`tools/build_merged.py --week 3` builds `build/ast_merged_w3.sfc`: week 4 as verified, plus all
+of week 3 running from its own copy in the low banks (`$00`–`$3F:8000`, SlowROM speed), with
+week 3's slideshow in the lower halves of `$C0`–`$FF`. The vectors point into week 3.
+
+Rewriting week 3 for its new banks needed more than the 24-bit operands in its code. Each
+place the game keeps a bank number elsewhere became a general rule in the builder:
+
+- bank numbers loaded as immediates for a pointer's bank byte, the data bank, or DMA; also
+  when stored by one routine and used by another (direct-page pointer banks from `$10` up)
+- a bank passed in `A` to a routine whose first instruction stores it (`$80:8969`, sound
+  uploads), and DMA helpers that take the bank in `A`'s high byte (`$A8:8040`)
+- `MVN`/`MVP` block moves
+- RAM variables that hold a bank (`$1E7E`, set from `$8C:E375` by the player's gender)
+- bank bytes in ROM tables: split tables (low, high and bank parts, sized by the spacing
+  between the parts and ended where another table part begins: the two graphics sheet table
+  sets in `$8E` overlap), 24-bit tables (followed while entries look like ROM pointers), and
+  single tables (the run of bank values)
+- slideshow code that the logs missed: every slide bank carries a copy of the same program,
+  so code flags are copied from a logged copy where the opcodes match
+
+Testing watched for any access by week 3 to week 4's banks or to the slideshow area (where an
+unrewritten save RAM access would land) and traced jumps into RAM.
+
+**Play-test (2026-12-10):** the intro plays through, and week 3 plays correctly: the overworld,
+flying to the previous weeks' dungeons and collecting the items outside them, and the first
+week 3 dungeon. Earlier builds showed corrupted room graphics, wrong dialogue and a freeze
+after the XL bag, all caused by the overlapping graphics tables.
+
+**Still open:**
+- **Speed.** Week 3's code runs at SlowROM speed from the low banks, so busy rooms may slow
+  down more than in the original. Week 3 reaches gameplay about 300 frames later after the
+  same button presses, so frame-exact comparisons don't apply to this build.
+- **Space.** A whole copy per week doesn't fit for weeks 1–3 together (129 distinct bank
+  versions against 64 windows). Next: share banks that are identical to week 4's, and store
+  data-heavy banks (graphics, rooms, overworld) more finely.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
@@ -198,6 +236,9 @@ any other bank need no change between weeks.
 
 ## 6. Design decisions for later
 
+- **Slideshow character.** Some slides are nearly the same each week except for which of the
+  two player characters (boy or girl) appears. The merged ROM could pick boy or girl slides at
+  random each time.
 - **End-of-week witch scene.** At the end of each week, the witch tells the player to copy the
   save data for the next week. In the merged ROM the save is already shared, so the message no
   longer fits. The scene also has a display fault from the translation: some old text shows
