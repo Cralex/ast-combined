@@ -1,0 +1,79 @@
+# Optional patches: survey (2026-12-10)
+
+Every current (non-obsolete) patch from the site's download page, measured against the
+Official ROMs (`bszelda_astN.smc`). "Differs" counts bytes the patch changes; "code" counts
+changed bytes the code/data logs saw run as code. Patches stay inputs to the build tool, like
+the ROMs: none are shipped.
+
+## Already in the Official ROMs
+
+These change nothing when applied to the Official ROMs. The Official set already includes them:
+
+| Patch | Weeks |
+|---|---|
+| Native bug fixes: cane, cape, glove, Kholdstare shell, Mothula | 3, 4 (the weeks they're for) |
+| Castle staircase sound fix | 3, 4 (weeks 1 and 2 still lack it: 39 bytes) |
+
+## Small gameplay and cosmetic patches
+
+| Patch | Weeks | Differs per week | Where | Notes |
+|---|---|---|---|---|
+| Cancel flute transport | 1–4 (one file per week) | ~200 | `$86` (new code in free space), `$8A` (hook) | The French translation already contains it |
+| Grab items with sword | all (one file) | 121 | `$86` | |
+| Lamp burns enemies | all | 14 | `$88` | |
+| Pot smashing (L2+ sword) | all | 112 | `$9D`, `$81` | |
+| Stronger bosses | 1–4 | 2–47 | `$8D`, `$86`, `$A0` | Week 2 needs the music patch |
+| Maple (witch's assistant) | 1–4 | 372 | `$8D`, `$82` | |
+| Green Aginah | all, plus a cutscene file per week | 1 (+ up to 19 KB of slideshow pictures for cutscene 3) | `$8D`; slideshow banks | |
+| 1/4 magic meter | 2–4 | 31–265 | `$A2`, `$BC` (text), `$85` | |
+| Hurricane spin | 4 | 263 | `$A4`, `$87`, `$BC` (text) | |
+| Item fix (shovel, cape, Book of Mudora, boomerang) | 3, 4 (Official and MQ versions for week 4) | 116 / ~4,000 | `$AA`, `$AB` (chests in rooms), `$BC` (text), `$8A`, `$89` | Changes room data, so it needs its own MQ variant (which exists) |
+| Timeless (clock hidden, or last minute loops) | 1–4 | 50–300 | `$8A`, `$80`, `$A0` (HUD and timer code) | |
+| No overworld music | all | 1 | `$80` | |
+| Developer debug start | all | 1 | `$9F` | |
+
+## Mascot patches (Link with Impa, Malon or Saria)
+
+One file for all weeks, about 8.4 KB changed: the player graphics (`$90`, `$98`), and code and
+palettes in `$A4`/`$A6` (Saria also changes 18 bytes in `$9B`). The three variants overlap in
+7,950 bytes, so they are alternatives.
+
+**As a new-file option:** about 25 KB for all three variants, plus hooks where the graphics and
+palettes load, chosen by a byte in the save file (like the dungeon set).
+
+## Translations
+
+| Language | Differs per week | What it covers | MQ version |
+|---|---|---|---|
+| Spanish | ~36 KB | Dialogue only (`$BC`, `$A3`, font in `$95`/`$96`) | No |
+| Japanese restoration | ~37–44 KB (73–80 KB with a title screen) | Dialogue, font, menus | No |
+| German v2 | 540–650 KB | Dialogue, menus, subtitles, **and the slideshow pictures** | No |
+| French | 600–790 KB | Same as German, also the end-of-week screen | Yes |
+
+- **At build time, every language fits.** A translation replaces the English in place, so it
+  needs no extra space. The build tool would patch each week's ROM with the chosen language
+  before merging.
+- **Several languages selectable in the game would not fit**, because German and French
+  translate every slideshow picture. Only the text-only translations (Spanish, Japanese, about
+  40 KB per week each) could be added as in-game choices.
+- **Master Quest with a translation.** The language patches were made on the Official dungeon
+  ROMs, and German also includes the item fix. Applied whole to MQ rooms, they would put back
+  some Official room bytes (German overlaps MQ in 1,085 bytes in week 4). Because the build
+  tool combines the pieces itself, it can take each patch's text and pictures and leave the
+  room data to the chosen dungeon set. That makes every language work with both sets.
+- **What MQ adds to a translation** is small. French Official and French MQ differ by 290–1,640
+  bytes per week, mostly room data that matches the MQ patch, plus about 280 bytes elsewhere
+  (`$86`, `$8A`, `$A5`, `$B1`). For languages without an MQ version, those few strings need
+  checking.
+
+## Conflicts
+
+Measured in week 4 (bytes both patches change to different values):
+
+- **Translations vs patches that add English text** (item fix, hurricane spin, 1/4 magic
+  meter): 33–1,032 bytes each, all in the text bank. Each needs its text translated or
+  re-inserted per language.
+- **Translations vs timeless and mascots:** 12–54 bytes each (HUD and menu tiles).
+- **Translations with each other:** they overlap almost everywhere, so only one at a time.
+- **Mascot variants with each other:** alternatives (see above).
+- Everything else is independent.
