@@ -16,6 +16,9 @@ local FIRST, LAST, WAIT, LO, HI = __FIRST__, __LAST__, __WAIT__, __LO__, __HI__
 -- ROOMS >= 0: sweep room numbers FIRST..LAST instead of entrances. Each one enters entrance ROOMS
 -- and replaces the room number right after the loader stores it ($82:D008 STA $A0, all weeks).
 local ROOMS = __ROOMS__
+-- MIRROR: instead of LO..HI, trace every instruction run and every byte read through the
+-- $00-$3F:8000-FFFF mirror of the main game (the true bank is recorded, so $2A stays $2A).
+local MIRROR = __MIRROR__
 local wram, sram = emu.memType.snesWorkRam, emu.memType.snesSaveRam
 
 local started = false
@@ -32,7 +35,8 @@ local function onread(addr)
   if not started then return end
   local s = emu.getState()
   local pc = (s["cpu.k"] << 16) | s["cpu.pc"]
-  local bank = (addr >> 16) | 0x80
+  if MIRROR then pc = pc & 0xFFFF00 end   -- per 256-byte page of code, to keep the list short
+  local bank = MIRROR and (addr >> 16) or ((addr >> 16) | 0x80)
   local key = pc * 256 + bank
   local e = seen[key]
   if not e then
@@ -40,7 +44,13 @@ local function onread(addr)
     e = { pc, bank, addr & 0xFFFF }; seen[key] = e; order[#order + 1] = e
   elseif (addr & 0xFFFF) < e[3] then e[3] = addr & 0xFFFF end
 end
-if LO <= HI then
+local function onexec(addr) onread(addr) end
+if MIRROR then
+  for b = 0, 0x3F do   -- ROM halves only: $xx:0000-7FFF holds RAM and registers
+    emu.addMemoryCallback(onread, emu.callbackType.read, (b << 16) | 0x8000, (b << 16) | 0xFFFF)
+    emu.addMemoryCallback(onexec, emu.callbackType.exec, (b << 16) | 0x8000, (b << 16) | 0xFFFF)
+  end
+elseif LO <= HI then
   for b = LO, HI do
     emu.addMemoryCallback(onread, emu.callbackType.read, (b << 16) | 0x8000, (b << 16) | 0xFFFF)
     emu.addMemoryCallback(onread, emu.callbackType.read, ((b & 0x7F) << 16) | 0x8000, ((b & 0x7F) << 16) | 0xFFFF)

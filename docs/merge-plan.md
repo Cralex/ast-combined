@@ -105,8 +105,10 @@ converted ROM wrote, and the two ROMs showed pixel-identical frames 1,500 frames
 match its data, but no week ever reads it back, and saves written by the original week 4 ROM
 fail it too, because many routines write save RAM directly without updating it.
 
-The intro slideshow looks and sounds correct in the converted ROM (checked by hand). Still to
-check: the ending.
+The intro slideshow looks and sounds correct in the converted ROM (checked by hand). The
+whole of week 4 was then played to the end in the converted ROM from a save begun in week 3:
+the results screen showed the week 3 score carried over, and the ending's animations and
+pictures were correct. The week 4 conversion is fully verified.
 
 ## 5a. Review of the edited code (2026-12-10)
 

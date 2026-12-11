@@ -6,7 +6,8 @@ import sys, os, subprocess, argparse, shutil
 ap = argparse.ArgumentParser()
 ap.add_argument('rom'); ap.add_argument('save')
 ap.add_argument('--first', default='0'); ap.add_argument('--last', default='0x84')
-ap.add_argument('--wait', default='300'); ap.add_argument('--rooms', default='-1', help='entrance to enter for a room sweep'); ap.add_argument('--banks', default='A0-BF')
+ap.add_argument('--wait', default='300'); ap.add_argument('--rooms', default='-1', help='entrance to enter for a room sweep')
+ap.add_argument('--mirror', action='store_true', help='trace use of the $00-$3F mirror instead of --banks'); ap.add_argument('--banks', default='A0-BF')
 a = ap.parse_args()
 name = os.path.splitext(os.path.basename(a.rom))[0]
 assert name.startswith('zt_'), 'use a zt_* copy of the ROM'
@@ -16,7 +17,7 @@ shutil.copy(a.save, dst)
 lo, hi = a.banks.split('-')
 here = os.path.dirname(os.path.abspath(__file__))
 lua = open(os.path.join(here, 'sweep.lua')).read()
-for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__ROOMS__', a.rooms), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
+for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__ROOMS__', a.rooms), ('__MIRROR__', 'true' if a.mirror else 'false'), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
     lua = lua.replace(k, v)
 script = os.path.splitext(os.path.abspath(a.rom))[0] + '.sweep.lua'
 open(script, 'w').write(lua)
