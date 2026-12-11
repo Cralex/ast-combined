@@ -219,9 +219,15 @@ after the XL bag, all caused by the overlapping graphics tables.
 - **Speed.** Week 3's code runs at SlowROM speed from the low banks, so busy rooms may slow
   down more than in the original. Week 3 reaches gameplay about 300 frames later after the
   same button presses, so frame-exact comparisons don't apply to this build.
-- **Space.** A whole copy per week doesn't fit for weeks 1–3 together (129 distinct bank
-  versions against 64 windows). Next: share banks that are identical to week 4's, and store
-  data-heavy banks (graphics, rooms, overworld) more finely.
+- **Space.** A whole copy per week doesn't fit for weeks 1–3 together. Measured
+  (2026-12-10): 183 distinct main-game banks and 149 distinct slideshow banks across the four
+  weeks (10.6 MB). Only data-only banks can be shared whole with week 4 (13–14 per week; every
+  bank with code refers to some bank that differs), leaving about 50 banks per week against 64
+  spare windows in total. Sharing slideshow pictures whole brings the slideshows to 3.2 MB
+  (101 banks). So adding weeks 1 and 2 needs sharing inside banks: per-week copies only of
+  the routines that differ, hooks for small differences, and data relocated item by item
+  through the known pointer tables (graphics sheets, overworld screens, rooms, text). Week 3
+  now shares its 14 identical data-only banks with week 4.
 
 ## 5. Next steps
 
@@ -236,6 +242,19 @@ after the XL bag, all caused by the overlapping graphics tables.
 
 ## 6. Design decisions for later
 
+- **Week progression (decided 2026-12-10): automatic, no boot menu.** A new game starts in
+  week 1. Loading a file runs the week it's on. When a week ends, the file is marked finished
+  with that week and the game restarts into the next week with that file. The engine already
+  handles a save from an earlier week: on loading (`$8C:E7D3`–`$E7E7` in week 4) it compares
+  the save's week and two other identifiers with the running week, and if they differ it runs
+  a "new week" path that resets per-week state and keeps progress. A hidden chapter select
+  (a button combination on the file screen) lets a file replay any week it has reached,
+  because weeks are timed and some things can be missed. The file screen at boot comes from
+  week 4. Check both ways a week can end (normal ending, timer running out).
+- **More save slots.** AST keeps one file (one `$500`-byte block, plus what looks like a
+  backup area) in 8 KB of save RAM, which in ALttP holds three. Two or three slots would fit;
+  the work is in the file screen. Slot 1 must stay compatible with existing saves. After the
+  merge works.
 - **Slideshow character.** Some slides are nearly the same each week except for which of the
   two player characters (boy or girl) appears. The merged ROM could pick boy or girl slides at
   random each time.
