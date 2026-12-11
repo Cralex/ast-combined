@@ -77,6 +77,7 @@ def transplant_slide_code(rom, cdl, week):
 class Week:
     def __init__(self, week, low):
         self.week, self.low = week, low      # low: main game in $00-$3F, slideshow in $C0-$FF
+        self.shared = set()                  # LoROM banks n that use week 4's copy at $80+n
         rom, cdl = D.load(f'{ROOT}/bszelda_ast{week}.smc', sorted(glob.glob(f'{ROOT}/cdl/week{week}*.cdl')))
         seeds = [(b * 0x8000 + 0x7000, D.MF | D.XF) for b in range(0x40, 0x80)
                  if rom[b * 0x8000 + 0x7000:b * 0x8000 + 0x7003] == SIG]
@@ -92,6 +93,8 @@ class Week:
     def file_offset(self, pc):
         bank, off = pc >> 15, pc & 0x7FFF
         if bank < 0x40:
+            if bank in self.shared:
+                return None                  # week 4's identical copy serves this week too
             return (0x400000 if self.low else 0) + bank * 0x10000 + 0x8000 + off
         return (0 if self.low else 0x400000) + (bank - 0x40) * 0x10000 + off
 
@@ -105,7 +108,9 @@ class Week:
         n = bank & 0x3F
         if 0x40 <= bank <= 0x7D or bank >= 0xC0:                 # slideshow
             return ((0xC0 if self.low else 0x40) | n) << 16 | (off - 0x8000)
-        return ((0x00 if self.low else 0x80) | n) << 16 | off   # main game
+        if n in self.shared or not self.low:
+            return (0x80 | n) << 16 | off                         # main game: week 4's copy
+        return n << 16 | off                                      # main game: own copy
 
     def bank(self, b):
         """New value for a bank number used on its own (pointer bank byte, data bank, DMA).
@@ -113,8 +118,8 @@ class Week:
         n = b & 0x3F
         if 0x40 <= b <= 0x7D or b >= 0xC0:
             return (0xC0 if self.low else 0x40) | n
-        if self.low and 0x80 <= b <= 0xBF:
-            return n
+        if self.low and (0x80 <= b <= 0xBF or b <= 0x3F):
+            return (0x80 | n) if n in self.shared else n
         return None
 
 
@@ -143,6 +148,8 @@ def patch(W, out, counts):
 
     def put(pc, length, value):
         o = W.file_offset(pc)
+        if o is None:
+            sys.exit(f'week {W.week}: patch needed in shared bank at {D.lorom_snes(pc):06X}')
         out[o + 1:o + length] = value.to_bytes(length - 1, 'little')
 
     ins = W.ins
@@ -445,6 +452,36 @@ def patch(W, out, counts):
         print(f'  check: week {W.week} room dictionary pointer not at $80:EAFD')
 
 
+def share(W, W4):
+    """Main-game banks week W can take from week 4: byte-identical, and every bank their code
+    refers to (long operands, block moves) is shared as well. In practice these are data-only
+    banks (graphics, music, expansion data).
+
+    Caveat: some readers walk data across consecutive banks by adding 1 to the bank byte (the
+    sound upload at $80:88D4 goes from $99 to $9A at offset $8000). Sharing bank b while b+1
+    is the week's own copy (or the reverse) would then switch copies mid-stream. That's only
+    harmless when both neighbours hold the same bytes in both weeks. Shared banks' windows are
+    filled with STP opcodes, so a wrong switch halts at once instead of reading wrong data."""
+    ident = {b for b in range(0x40) if W.rom[b * 0x8000:(b + 1) * 0x8000] == W4.rom[b * 0x8000:(b + 1) * 0x8000]}
+    ident.discard(0)                         # bank $80 holds the vectors' window; keep it own
+    out = {}
+    for pc, f, op, m, mode, length, o in W.ins:
+        b = pc >> 15
+        if b < 0x40 and o is not None:
+            if mode in ('long', 'longx') and D.is_rom(o) and (o >> 16) & 0x7F < 0x40:
+                out.setdefault(b, set()).add((o >> 16) & 0x3F)
+            elif mode == 'bm':
+                out.setdefault(b, set()).update({o & 0x3F, (o >> 8) & 0x3F})
+    shared = set(ident)
+    while True:
+        bad = {b for b in shared if out.get(b, set()) - shared}
+        if not bad:
+            break
+        shared -= bad
+    W.shared = shared
+    print(f'week {W.week} shares {len(shared)} banks with week 4: ' + ' '.join(f'${b | 0x80:02X}' for b in sorted(shared)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--week', type=int, required=True)
@@ -452,10 +489,15 @@ def main():
     a = ap.parse_args()
     out = bytearray(b'\xff' * 0x800000)
     weeks = [Week(4, False), Week(a.week, True)]
+    share(weeks[1], weeks[0])
     for W in weeks:
         W.sram_db = []
         for n in range(0x80):
             o = W.file_offset(n * 0x8000)
+            if o is None:                   # shared: leave the window empty, as STP opcodes
+                o = 0x400000 + n * 0x10000 + 0x8000
+                out[o:o + 0x8000] = b'\xdb' * 0x8000
+                continue
             out[o:o + 0x8000] = W.rom[n * 0x8000:(n + 1) * 0x8000]
     for W in weeks:
         counts = {}
