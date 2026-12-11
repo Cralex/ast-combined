@@ -130,6 +130,61 @@ reliably: build one week's data onto the week 4 engine, then compare against the
 with the room sweep and the lockstep run from the same save. Each divergence points at a
 routine that needs that week's own version.
 
+## 5b. Design for adding weeks 1–3 (2026-12-10)
+
+**Mirror census.** `tools/mesen/sweep.py --mirror` traced every instruction run and byte read
+through the `$00`–`$3F` mirror while sweeping all 92 entrances and 144 rooms, in all four
+weeks. The same 8 banks are used in every week:
+
+| Bank | Used for |
+|---|---|
+| `$00` | Engine code that runs in bank `$00` (many pages across `$00:8000`–`$FF00`) |
+| `$20` | Restoration-patch code (`JSL $2086xx`, `$2089xx`) |
+| `$2A`–`$2F` | Room data, read by `$80:EB0D` through the pointer `$80:EAD8` sets to `$2A:8000` |
+
+So the 2 MB copy of the main game can shrink to those 8 banks, which frees 56 of the 64
+`$xx:8000`–`FFFF` windows (`$40`–`$7D:8000`, also visible at `$00`–`$3D:8000`). A play-test
+build should watch the freed windows and warn on screen if anything touches them, as a check
+on gameplay the sweeps don't reach.
+
+**Where code keeps its address.** Share of each week's mapped code that sits at the same
+address in week 4: week 1 70%, week 2 70%, week 3 91%. Banks below 95%: `$87` and `$8A`
+(weeks 1–2), `$8C`, `$8F`, `$9F`, `$A0`, `$B3`, and partly `$85`, `$9C`, `$9E`. Calls into
+any other bank need no change between weeks.
+
+**Plan:**
+
+1. **Windows for heavily changed banks.** For each of weeks 1–3, copy that week's own version
+   of each heavily changed bank (code and data together) into a free window at the same
+   offsets. Everything inside a copied bank keeps working unchanged: branches, `JSR`s,
+   data-bank-relative reads (`PHK : PLB`), in-bank pointer tables. Expected about 17–20
+   windows per week:
+   - overworld `$83`, `$84`, `$8B`, `$8C`, `$8F`
+   - rooms and objects `$9F`
+   - expansion code `$A0`
+   - end-of-week screen `$B2`, `$B3`
+   - player and sprite code `$85`–`$87`, `$9C`, `$9E`
+   - weeks 1–2 also `$8A`
+2. **Links into and out of the windows.**
+   - Long references inside a window copy (`JSL`, `JML`, long operands, bank numbers loaded
+     for pointers or the data bank) are retargeted: to the same week's window if that bank
+     has one, otherwise to week 4's address for the same routine (from the weekmap address
+     map, which is mostly the identical address).
+   - Week 4's entry points in a windowed bank get a 4-byte `JML` to a small dispatcher, which
+     goes to the active week's copy, or runs week 4's displaced instructions and returns. This
+     catches every way of reaching the routine, including jump tables such as the mode table
+     at `$80:80EE`.
+3. **Room data in the lower halves.** Each dungeon set (4 weeks × Official/MQ) needs 6 banks,
+   48 in all, too many for windows. They go in the free lower halves (`$C0`–`$FF:0000`–`7FFF`)
+   instead. The room lookup (`$80:EAD8`) and the tile builder (`$80:EB0D`) get a small rewrite:
+   pick the set's pointer tables by week and dungeon set, and map its banks to the new
+   locations.
+4. **Lightly changed banks.** Week-specific code or tables in other banks (for example the
+   room tables at `$80:E778`, and the constants in `$82` and `$9B`) are handled by individual
+   hooks.
+5. **Test** each week's mode against its original week with the room sweep (screen
+   fingerprints) and a lockstep run from the same save, then by play.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
