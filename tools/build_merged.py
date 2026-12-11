@@ -19,7 +19,7 @@ $AA-$AF instead. Save RAM moves to $A0:6000 for both weeks, as in build_exhirom.
 Everything the code/data logs (plus extend.py) don't reveal shows up when testing: run the
 sweeps with --banks 80-FF on this image; week N must never read those banks.
 """
-import sys, glob, argparse
+import sys, os, glob, argparse
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 import dis65816 as D
 import extend as E
@@ -87,7 +87,8 @@ class Week:
         if week == 4:
             seeds.append((D.lorom_pc(0xA48820), D.MF | D.XF))
         self.rom = rom
-        transplant_slide_code(rom, cdl, week)
+        if not (week == 4 and os.environ.get('NO_TRANSPLANT4')):
+            transplant_slide_code(rom, cdl, week)
         self.cdl, added = E.extend(rom, cdl, seeds)
         self.ins = list(D.sweep(rom, self.cdl))
         print(f'week {week}: {len(self.ins)} instructions ({added} code bytes found statically)')
@@ -377,19 +378,37 @@ def patch(W, out, counts):
     # play), so its tables stay as they are. Some table slots hold non-pointer values that only
     # look like slideshow banks (e.g. graphics sheets $6E-$7D: $C1:5F08 is not a ROM address).
     if not W.low:
+        # The general rule misreads some tables in week 4 (the save-pointer table at $8C:EA12
+        # looked like the bank part of a split table at $8C:EA08), so week 4 keeps its tables;
+        # its room tables are rewritten explicitly below.
         tables = {}
+        bankfn = lambda v: None
+    else:
+        bankfn = W.bank
+    # Every ROM address code reads as data (other than through the table itself): a table ends
+    # before any of them. E.g. the save check's constant $55AA at $8C:E3A9 sits right after a
+    # split table's bank part ($8C:E39F) and must not be taken for one of its entries.
+    accesses = set()
+    for pc, f, op, m, mode, length, o in ins:
+        if o is None or m in ('JSR', 'JMP', 'JSL', 'JML') or mode not in ('abs', 'absx', 'absy', 'long', 'longx'):
+            continue
+        a24 = o if mode in ('long', 'longx') else (D.lorom_snes(pc) & 0xFF0000) | o
+        if D.is_rom(a24):
+            accesses.add(a24 | 0x800000)
     for t, (kind, count, stride) in sorted(tables.items()):
         p0 = D.lorom_pc(t)
         # a table ends where another table part begins (e.g. the graphics sheet tables at
         # $8E:8000 and $8E:8073 overlap: the second set is the first shifted by $73 entries)
-        later = [x for x in parts if t < x < t + 0x400 and x >> 16 == t >> 16]
+        later = [x for x in parts | accesses if t < x < t + 0x400 and x >> 16 == t >> 16]
         if count and later:
             count = min(count, min(later) - t)
         changed, n = [], 0
 
         def fix(q):
             v = W.rom[q]
-            nb = W.bank(v)
+            if v < 0x40:                      # table entries move only if they were ROM banks
+                return
+            nb = bankfn(v)
             if nb is not None and nb != v:
                 out[W.file_offset(q)] = nb; changed.append(v)
 
@@ -398,7 +417,7 @@ def patch(W, out, counts):
             q = p0
             while q + 1 <= len(W.rom) and not W.cdl[q] & D.CODE:
                 word = W.rom[q - 2] | W.rom[q - 1] << 8
-                if word < 0x8000 or W.bank(W.rom[q]) is None and not 0x80 <= W.rom[q] <= 0xBF:
+                if word < 0x8000 or bankfn(W.rom[q]) is None and not 0x80 <= W.rom[q] <= 0xBF:
                     break
                 fix(q); q += 3; n += 1
         elif kind == 'single':
@@ -406,14 +425,13 @@ def patch(W, out, counts):
             # player graphics bank for each gender), up to 64, stopping at code
             for q in range(p0, p0 + 64):
                 v = W.rom[q]
-                if W.cdl[q] & D.CODE or not (0x80 <= v <= 0xBF or W.bank(v) is not None):
+                if W.cdl[q] & D.CODE or v < 0x40 or not (0x80 <= v <= 0xBF or W.bank(v) is not None):
                     break
                 fix(q); n += 1
         else:
             q = p0
             while q < len(W.rom) and (n < count if count else W.cdl[q] & D.DATA and not W.cdl[q] & D.CODE):
-                if W.cdl[q] & D.DATA:                      # only entries the game read
-                    fix(q)
+                fix(q)          # all entries: sheets this week's playthrough never loaded too
                 q += stride; n += 1
         if changed:
             note('bank table'); counts['bank table bytes'] = counts.get('bank table bytes', 0) + len(changed)
@@ -454,6 +472,13 @@ def patch(W, out, counts):
     if W.rom[p:p + 3] == b'\xa9\x2a\x00':
         if not W.low:                     # week N reads its own copy through $2A already
             out[W.file_offset(p) + 1] = 0xAA; note('room dictionary bank')
+            # the room pointer tables (144 rooms x 3 bytes at $80:E778 and $80:E928) point into
+            # $2B-$2F through the low mirror; week 4 reads its own fast copy instead
+            for t in (0x80E778, 0x80E928):
+                for r in range(144):
+                    q = D.lorom_pc(t) + 3 * r + 2
+                    if 0x20 <= W.rom[q] <= 0x3F:
+                        out[W.file_offset(q)] = W.rom[q] | 0x80; note('room table bank')
     else:
         print(f'  check: week {W.week} room dictionary pointer not at $80:EAFD')
 
@@ -520,6 +545,8 @@ def neutral_routines(W4, WN, shared):
     def ok_static(ins):
         for k, (pc, f, op, m, mode, length, o) in enumerate(ins):
             if m == '???' or mode == 'bm' or mode in ('absxi', 'absi') and m == 'JMP' and (pc >> 15) not in shared:
+                return False
+            if m in ('PHK', 'PLB', 'PHB'):           # sets its own data bank: reads week 4's
                 return False
             if mode in ('abs', 'absx', 'absy') and o is not None and o >= 0x8000 and m not in ('JSR', 'JMP'):
                 return False
@@ -627,10 +654,10 @@ def hook_bank(n, W4, WN, img4, imgN, out, free):
         p = diff[i]
         f4, fN = W4.cdl[p], WN.cdl[p]
         if not (f4 | fN) & D.CODE:
-            if (f4 | fN) & D.DATA:
-                return 0, f'data differs at {D.lorom_snes(p):06X}'
-            i += 1                                            # never read in either week
-            continue
+            # Data, or bytes neither playthrough logged. DMA transfers (graphics) don't show in
+            # the logs as reads, so unlogged differences count as data too: sprite graphics in
+            # $98 were shared this way and week 3 showed week 4's sprites.
+            return 0, f'data differs at {D.lorom_snes(p):06X}'
         r = region_for(p)
         if r is None:
             return 0, f'no safe hook range around {D.lorom_snes(p):06X}'
@@ -684,7 +711,7 @@ def build(W4, WN, hooked):
     the banks in hooked. Returns (out, failures {bank: reason})."""
     out = bytearray(b'\xff' * 0x800000)
     WN.shared = WN.identical | hooked
-    WN.neutral = neutral_routines(W4, WN, WN.shared)
+    WN.neutral = set() if os.environ.get('NO_NEUTRAL') else neutral_routines(W4, WN, WN.shared)
     print(f'week {WN.week}: {len(WN.neutral)} routines callable in week 4\'s copy')
     for W in (W4, WN):
         W.sram_db = []
@@ -735,10 +762,13 @@ def main():
     ap.add_argument('--week', type=int, required=True)
     ap.add_argument('--out')
     ap.add_argument('--no-hooks', action='store_true', help='share only identical data banks')
+    ap.add_argument('--only', help='hook only these banks, e.g. 81,86 (for testing)')
     ap.add_argument('--boot', type=int, help='week the vectors start (default: --week); 4 for week 4')
     a = ap.parse_args()
     W4, WN = Week(4, False), Week(a.week, True)
     share(WN, W4)
+    if os.environ.get('NO_SHARE'):
+        WN.shared = set()
     WN.identical = set(WN.shared)
     # candidates: banks that differ from week 4 in fewer than 600 bytes (except $80, which
     # holds the vectors' window and the interrupt handlers)
@@ -750,6 +780,8 @@ def main():
             d = sum(x != y for x, y in zip(WN.rom[n * 0x8000:(n + 1) * 0x8000], W4.rom[n * 0x8000:(n + 1) * 0x8000]))
             if d < 600:
                 hooked.add(n)
+        if a.only:
+            hooked &= {int(x, 16) & 0x3F for x in a.only.split(',') if x}
     while True:
         out, failures, total = build(W4, WN, hooked)
         if not failures:

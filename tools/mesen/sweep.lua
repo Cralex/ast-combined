@@ -69,6 +69,7 @@ local function screenhash()
 end
 
 local frame, vframe, playing, state = 0, 0, 0, nil   -- game frames (main loop), video frames
+local lastmode, inmode = -1, 0
 local ent, since = FIRST, nil
 local results, out = {}, nil
 
@@ -76,9 +77,12 @@ emu.addEventCallback(function()
   if not started then return end
   local mod = emu.read(0x10, wram)
   local inp = {}
-  if state == nil and (mod == 0x00 or mod == 0x01) then
-    local p = vframe % 40
-    if p == 0 then inp.start = true elseif p == 20 then inp.a = true end
+  -- Presses follow the mode, not the clock, so a slower build still loads the same file:
+  -- Start on the title, then A once the file select has settled.
+  if mod ~= lastmode then lastmode, inmode = mod, 0 else inmode = inmode + 1 end
+  if state == nil then
+    if mod == 0x00 and inmode % 60 == 30 then inp.start = true end
+    if mod == 0x01 and inmode % 120 == 90 then inp.a = true end
   end
   emu.setInput(inp, 0)
 end, emu.eventType.inputPolled)

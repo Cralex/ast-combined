@@ -68,7 +68,8 @@ emu.addEventCallback(function()
   if not started then return end
   frame = frame + 1
   if frame % 16 == 0 and #samples < 1700 then
-    local h = hash_range(wram, 0x0010, 0x00FF, 0)
+    local h = hash_range(wram, 0x0010, 0x007D, 0)       -- $007E: room data bank, remapped
+    h = hash_range(wram, 0x007F, 0x00FF, h)
     h = hash_range(wram, 0x0200, 0x1FFF, h)
     h = hash_range(wram, 0xF000, 0xF4FF, h)
     h = (h * 31 + apu) & 0xFFFFFF

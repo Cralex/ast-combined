@@ -25,6 +25,7 @@ emu.addEventCallback(function()
 end, emu.eventType.endFrame)
 local frame, seed, out = 0, 12345, nil
 local warped, playing = nil, 0
+local lastmode, inmode = -1, 0
 local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed end
 local dir, dirleft = nil, 0
 emu.addEventCallback(function()
@@ -33,7 +34,12 @@ emu.addEventCallback(function()
   local inp = {}
   -- AST modes are JP ALttP's minus 4: $00 intro, $01 file select, $02 dungeon load, $03 dungeon,
   -- $04 overworld load, $05 overworld, $0A item menu, $0B iris close
-  if mod == 0x00 or mod == 0x01 then
+  if mod ~= lastmode then lastmode, inmode = mod, 0 else inmode = inmode + 1 end
+  if KEEP and (mod == 0x00 or mod == 0x01) then
+    -- from a save: presses follow the mode, so slower builds load the same file
+    if mod == 0x00 and inmode % 60 == 30 then inp.start = true end
+    if mod == 0x01 and inmode % 120 == 90 then inp.a = true end
+  elseif mod == 0x00 or mod == 0x01 then
     local p = frame % 40
     if p == 0 then inp.start = true elseif p == 20 then inp.a = true end
   elseif mod == 0x0A then
