@@ -118,3 +118,12 @@ check: the ending.
 3. **Proof of concept:** a build tool that takes the four user ROMs and produces a week 4
    ExHiROM image with the intro relocated and SRAM remapped. Week 4 should play identically.
    Then add one other week's data and code on top.
+
+## 6. Design decisions for later
+
+- **End-of-week witch scene.** At the end of each week, the witch tells the player to copy the
+  save data for the next week. In the merged ROM the save is already shared, so the message no
+  longer fits. The scene also has a display fault from the translation: some old text shows
+  through under the English. Options: replace the message (for example "Week 2 begins…"),
+  skip the scene, or keep it with the text fixed. Possibly the same as the end-of-week screen
+  in `$B2`/`$B3` (see `docs/data-catalogue.md`); check with screenshots in each week.

@@ -95,10 +95,16 @@ So everything fits in 8 MB **even with** the 2 MB copy of the main game in banks
 - **Format:** 16-bit tile words. Several blocks of about 220 bytes sit at offsets
   `$xx20`–`$xxFE` within each `$100`, matching what the feasibility report described as floor
   data moved there from the satellite download memory.
-- **Reached by** a tile-map builder at `$80:EB0D`. It reads through 24-bit pointers in direct
-  page (`[$7C]`, `[$B7]`), so the bank comes from data, not from code.
-- **Merge:** per-week copies. To do: find where `$7C` and `$B7` are set (one place sets
-  `[$B7]` to `$8C:8000` at `$80:EB02`).
+- **Reached by** one routine, the same in all four weeks. The entrance sweep (below) found no
+  other code reading these banks.
+  - `$80:EAD8` takes the room number (`$A0`) and loads two 24-bit pointers for the room from
+    tables at `$80:E778` and `$80:E928` (3 bytes per room).
+  - It sets `[$7C]` to `$2A:8000` (the tile dictionary, read through the `$2A` low mirror of
+    `$AA`) and `[$B7]` to `$8C:8000`.
+  - The tile-map builder at `$80:EB0D` (`$80:EB17`–`EC76`) then reads through those pointers.
+- **Merge:** per-week (and per dungeon set) copies of the room data and of the two pointer
+  tables. One hook at `$80:EAE4` picks the tables by week and set. The dictionary pointer at
+  `$80:EAF8` needs the same choice if the dictionary differs between weeks.
 
 ### End-of-week screen (`$B2`–`$B3`)
 
@@ -165,8 +171,10 @@ replaces the Official Indoors patch. Compared with your Official ROMs:
 
 ## Open items
 
-1. **Readers of the expansion banks.** The tracer (`tools/mesen/readers.lua`) only reaches
-   what its scripted inputs reach (the opening house and title). A harness that warps to every
+1. **Readers of the expansion banks.** Done for dungeons: `tools/mesen/sweep.py` warps to
+   every entrance from each week's save and traces the readers (results in the next section).
+   Overworld screens still need a sweep of their own. Previously: the tracer only reached
+   what its scripted inputs reached (the opening house and title). A harness that warps to every
    dungeon entrance and overworld screen would cover all readers. It would also serve later
    as a per-room comparison test of the merged ROM against each original week.
 2. **Graphics and room pointer tables:** confirm their addresses in each week (jpdasm names
