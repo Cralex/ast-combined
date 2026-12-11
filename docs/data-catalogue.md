@@ -169,10 +169,35 @@ replaces the Official Indoors patch. Compared with your Official ROMs:
 - **To check:** whether item placement in dungeons (week 4's Upgrade patch has separate
   Official and MQ versions) needs a per-set variant too.
 
+## Entrance and room sweep (2026-12-10)
+
+`tools/mesen/sweep.py` loads each week's save, then warps to every dungeon entrance, or to
+every room number. A room warp enters entrance `$12` and replaces the room number right after
+the loader stores it (`$82:D008`). After each warp it records the room, a fingerprint of the
+screen, and which code read the expansion banks `$A0`–`$BF`. A watchdog catches warps that
+hang the game. Results go to `build/sweeps/` (not committed: they depend on the save used).
+
+- **Entrances:** AST has 92 (`$01`–`$5C`). The entrance table at `$82:C3CE` has 93 entries;
+  beyond it, the loader reads other data and hangs. Each entrance leads to the same room in
+  all four weeks.
+- **Rooms:** AST has 144 (`$00`–`$8F`). The room pointer tables at `$80:E778` and `$80:E928`
+  hold 144 entries each. All 144 load in every week without hanging.
+- **Readers of the expansion banks** (the same code in all four weeks):
+
+  | Bank | Read by | Contents |
+  |---|---|---|
+  | `$AA`–`$AF` | `$80:EB17`–`EC76` only | indoor room data |
+  | `$BC` | `$9C:C0B1` | dialogue text (message index at boot) |
+  | `$B8` | `$B8:80AA`–`814E` | graphics uploads |
+  | `$A4`, `$A8`, `$A9`, `$B0` | `$A4:806D`, `$A8:806D` | sound program and music uploads |
+  | `$A0` | code in `$A0` itself, partly through the `$20` mirror | the expansion patch's own tables |
+
+- **Testing the merged ROM:** run the same sweep from the same save. Every room's fingerprint
+  should match the original week's.
+
 ## Open items
 
-1. **Readers of the expansion banks.** Done for dungeons: `tools/mesen/sweep.py` warps to
-   every entrance from each week's save and traces the readers (results in the next section).
+1. **Readers of the expansion banks.** Done for dungeons (see the sweep section above).
    Overworld screens still need a sweep of their own. Previously: the tracer only reached
    what its scripted inputs reached (the opening house and title). A harness that warps to every
    dungeon entrance and overworld screen would cover all readers. It would also serve later

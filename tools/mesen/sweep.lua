@@ -8,10 +8,14 @@
 -- in week 4): $010E = entrance, $010C = $02 (dungeon load), mode $10 = $0B (iris close).
 --
 -- Output (Saves/<rom>.srm):
---   $0000      entrance count n
---   $0010 + 8i entrance, mode, room ($A0, 2 bytes), overworld screen ($8A), screen hash (3)
---   $0800      reader count m, then 6-byte entries: reader PC (3), bank (1), lowest offset (2)
+--   $0000      result count n (2 bytes); $000C "SWP1" marks a finished run
+--   $0010 + 8i entrance or room (low byte), mode ($FF: hung), room ($A0, 2 bytes),
+--              overworld screen ($8A), screen hash (3)
+--   $1000      reader count m, then 6-byte entries: reader PC (3), bank (1), lowest offset (2)
 local FIRST, LAST, WAIT, LO, HI = __FIRST__, __LAST__, __WAIT__, __LO__, __HI__
+-- ROOMS >= 0: sweep room numbers FIRST..LAST instead of entrances. Each one enters entrance ROOMS
+-- and replaces the room number right after the loader stores it ($82:D008 STA $A0, all weeks).
+local ROOMS = __ROOMS__
 local wram, sram = emu.memType.snesWorkRam, emu.memType.snesSaveRam
 
 local started = false
@@ -68,15 +72,16 @@ local function finish()
   if not out then
     out = {}
     for a = 0, 0x1FFF do out[a] = 0 end
-    out[0] = #results
+    out[0], out[1] = #results & 0xFF, #results >> 8
+    out[0x0C], out[0x0D], out[0x0E], out[0x0F] = 0x53, 0x57, 0x50, 0x31   -- "SWP1": results are complete
     for i, r in ipairs(results) do
       local o = 0x10 + (i - 1) * 8
       for k = 1, 8 do out[o + k - 1] = r[k] end
     end
-    local m = math.min(#order, 1000)
-    out[0x800], out[0x801] = m & 0xFF, m >> 8
+    local m = math.min(#order, 680)
+    out[0x1000], out[0x1001] = m & 0xFF, m >> 8
     for i = 1, m do
-      local e, o = order[i], 0x802 + (i - 1) * 6
+      local e, o = order[i], 0x1002 + (i - 1) * 6
       out[o], out[o + 1], out[o + 2] = e[1] & 0xFF, (e[1] >> 8) & 0xFF, e[1] >> 16
       out[o + 3] = e[2]; out[o + 4], out[o + 5] = e[3] & 0xFF, e[3] >> 8
     end
@@ -87,9 +92,27 @@ end
 
 -- Savestates can only be made and loaded inside an exec callback, so the sweep runs from the
 -- game's mode dispatcher ($80:8136, the same in all four weeks), which runs once per game frame.
+local lasttick, rescue = 0, nil
+
+local function warp()
+  emu.loadSavestate(state)
+  emu.write(0x010E, ROOMS >= 0 and ROOMS or ent, wram); emu.write(0x010F, 0, wram)
+  emu.write(0x010C, 0x02, wram); emu.write(0x11, 0, wram); emu.write(0x10, 0x0B, wram)
+  since = 0
+end
+
+if ROOMS >= 0 then
+  emu.addMemoryCallback(function()
+    if since ~= nil then
+      emu.write(0xA0, ent & 0xFF, wram); emu.write(0xA1, ent >> 8, wram)
+      emu.write(0x048E, ent & 0xFF, wram); emu.write(0x048F, ent >> 8, wram)
+    end
+  end, emu.callbackType.exec, 0x82D00A, 0x82D00A)
+end
+
 emu.addMemoryCallback(function()
   if not started then return end
-  frame = frame + 1
+  frame = frame + 1; lasttick = vframe
   if out then return end
   if state == nil then
     local md = emu.read(0x10, wram)
@@ -97,13 +120,7 @@ emu.addMemoryCallback(function()
     if playing >= 60 then state = emu.createSavestate() end
     return
   end
-  if since == nil then
-    emu.loadSavestate(state)
-    emu.write(0x010E, ent, wram); emu.write(0x010F, 0, wram)
-    emu.write(0x010C, 0x02, wram); emu.write(0x11, 0, wram); emu.write(0x10, 0x0B, wram)
-    since = 0
-    return
-  end
+  if since == nil then warp(); return end
   since = since + 1
   if since >= WAIT then
     local h = screenhash()
@@ -114,8 +131,22 @@ emu.addMemoryCallback(function()
   end
 end, emu.callbackType.exec, 0x808136, 0x808136)
 
+-- Watchdog: an entrance that hangs the game stops the dispatcher. After 600 video frames without
+-- it, record mode $FF for that entrance and recover from the next instruction the CPU runs.
+local function onrescue()
+  emu.removeMemoryCallback(rescue, emu.callbackType.exec, 0x000000, 0xFFFFFF)
+  rescue = nil
+  results[#results + 1] = { ent, 0xFF, 0, 0, 0, 0, 0, 0 }
+  ent = ent + 1; lasttick = vframe
+  if ent > LAST then finish() else warp() end
+end
+
 -- keep rewriting the results until the stop takes effect
 emu.addEventCallback(function()
   vframe = vframe + 1
-  if out then finish() elseif vframe > 60000 then finish() end
+  if out then finish(); return end
+  if vframe > 400000 then finish(); return end
+  if state ~= nil and since ~= nil and rescue == nil and vframe - lasttick > 600 then
+    rescue = emu.addMemoryCallback(onrescue, emu.callbackType.exec, 0x000000, 0xFFFFFF)
+  end
 end, emu.eventType.endFrame)
