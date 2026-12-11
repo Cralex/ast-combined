@@ -145,5 +145,7 @@ routine that needs that week's own version.
   save data for the next week. In the merged ROM the save is already shared, so the message no
   longer fits. The scene also has a display fault from the translation: some old text shows
   through under the English. Options: replace the message (for example "Week 2 begins…"),
-  skip the scene, or keep it with the text fixed. Possibly the same as the end-of-week screen
-  in `$B2`/`$B3` (see `docs/data-catalogue.md`); check with screenshots in each week.
+  skip the scene, or keep it with the text fixed. The scene runs in the game engine (the
+  witch's idle animation plays), so it isn't the full-screen picture in `$B2`/`$B3`. The
+  leftover text is more likely a dialogue box or the broadcast subtitles drawn over another
+  layer. Check with screenshots in each week.
