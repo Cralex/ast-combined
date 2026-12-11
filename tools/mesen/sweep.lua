@@ -19,6 +19,9 @@ local ROOMS = __ROOMS__
 -- MIRROR: instead of LO..HI, trace every instruction run and every byte read through the
 -- $00-$3F:8000-FFFF mirror of the main game (the true bank is recorded, so $2A stays $2A).
 local MIRROR = __MIRROR__
+-- Where the game's mode dispatcher and the room loader's STA $A0 are: $80:8136 and $82:D00A in
+-- the original weeks; a week running from the low banks of a merged image has them at $00/$02.
+local DISPATCH, ROOMHOOK = __DISPATCH__, __ROOMHOOK__
 local wram, sram = emu.memType.snesWorkRam, emu.memType.snesSaveRam
 
 local started = false
@@ -57,9 +60,11 @@ elseif LO <= HI then
   end
 end
 
+-- Fingerprint of the play field: rows 48-207 only, leaving out the HUD (clock, hearts) and the
+-- subtitle lines, which depend on timing rather than on the room.
 local function screenhash()
   local buf, h = emu.getScreenBuffer(), 0
-  for i = 1, #buf do h = (h * 31 + (buf[i] & 0xFFFFFF)) & 0xFFFFFF end
+  for i = 48 * 256 + 1, 208 * 256 do h = (h * 31 + (buf[i] & 0xFFFFFF)) & 0xFFFFFF end
   return h
 end
 
@@ -117,7 +122,7 @@ if ROOMS >= 0 then
       emu.write(0xA0, ent & 0xFF, wram); emu.write(0xA1, ent >> 8, wram)
       emu.write(0x048E, ent & 0xFF, wram); emu.write(0x048F, ent >> 8, wram)
     end
-  end, emu.callbackType.exec, 0x82D00A, 0x82D00A)
+  end, emu.callbackType.exec, ROOMHOOK, ROOMHOOK)
 end
 
 emu.addMemoryCallback(function()
@@ -139,7 +144,7 @@ emu.addMemoryCallback(function()
     ent = ent + 1; since = nil
     if ent > LAST then finish() end
   end
-end, emu.callbackType.exec, 0x808136, 0x808136)
+end, emu.callbackType.exec, DISPATCH, DISPATCH)
 
 -- Watchdog: an entrance that hangs the game stops the dispatcher. After 600 video frames without
 -- it, record mode $FF for that entrance and recover from the next instruction the CPU runs.

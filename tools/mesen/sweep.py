@@ -7,6 +7,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('rom'); ap.add_argument('save')
 ap.add_argument('--first', default='0'); ap.add_argument('--last', default='0x84')
 ap.add_argument('--wait', default='300'); ap.add_argument('--rooms', default='-1', help='entrance to enter for a room sweep')
+ap.add_argument('--low', action='store_true', help='the week runs from the low banks of a merged image')
 ap.add_argument('--mirror', action='store_true', help='trace use of the $00-$3F mirror instead of --banks'); ap.add_argument('--banks', default='A0-BF')
 a = ap.parse_args()
 name = os.path.splitext(os.path.basename(a.rom))[0]
@@ -17,7 +18,8 @@ shutil.copy(a.save, dst)
 lo, hi = a.banks.split('-')
 here = os.path.dirname(os.path.abspath(__file__))
 lua = open(os.path.join(here, 'sweep.lua')).read()
-for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__ROOMS__', a.rooms), ('__MIRROR__', 'true' if a.mirror else 'false'), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
+for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__ROOMS__', a.rooms), ('__MIRROR__', 'true' if a.mirror else 'false'),
+             ('__DISPATCH__', '0x008136' if a.low else '0x808136'), ('__ROOMHOOK__', '0x02D00A' if a.low else '0x82D00A'), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
     lua = lua.replace(k, v)
 script = os.path.splitext(os.path.abspath(a.rom))[0] + '.sweep.lua'
 open(script, 'w').write(lua)
