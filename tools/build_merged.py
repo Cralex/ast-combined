@@ -514,6 +514,16 @@ def patch(W, out, counts):
     else:
         print(f'  check: week {W.week} room dictionary pointer not at $80:EAFD')
 
+    # Original bug, all weeks: the save routine ($80:8996, and $9C:D28F) copies the game data to
+    # $70:2000 and then stores a checksum at $70:0002/$70:0004. With the 8 KB of save RAM every
+    # week declares, $70:2000 is $70:0000, so the checksum overwrote the saved flags of rooms
+    # $01 and $02 (week 3's first dungeon: its key chest came back opened). Nothing reads the
+    # checksum, so the stores become NOPs.
+    for pc, f, op, m, mode, length, operand in ins:
+        if m == 'STA' and mode == 'long' and operand >> 16 == 0x70 and operand & 0x1FFF in (2, 4):
+            o = W.file_offset(pc)
+            out[o:o + 4] = b'\xea' * 4; note('save checksum store removed')
+
 
 def share(W, W4):
     """Main-game banks week W can take from week 4: byte-identical, and every bank their code

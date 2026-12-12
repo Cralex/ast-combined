@@ -291,6 +291,12 @@ after the XL bag, all caused by the overlapping graphics tables.
     ($0A:A12D), whose bank bytes were never rewritten, so it ran week 4's $8A routines, one
     of which calls the sound upload's `PHK : PLB`. This was so from the first merged build.
     The builder now rewrites the banks in those inline tables (16 entries in week 3).
+  - *Room $02's key chest (week 3, dungeon 1) shown as opened.* An original bug in every
+    week: the save routine ($80:8996, also $9C:D28F) copies the game data to $70:2000 and then
+    stores a checksum at $70:0002 and $70:0004. With the 8 KB of save RAM all four ROMs
+    declare, $70:2000 is $70:0000, so each save overwrote the flags of rooms $01 and $02.
+    Nothing reads the checksum; the builder now turns those stores into NOPs (5 per week).
+    The user's save was repaired by clearing room $02's chest and key bits (doors kept).
   - The black flash at the top of the screen when opening the menu is the original game's:
     the frames match the original week 3 exactly.
 - **Verification (after the second round):** booted into week 4, the merged image runs in
@@ -307,6 +313,10 @@ after the XL bag, all caused by the overlapping graphics tables.
   runs 4 emulators at once (about 12 minutes).
   After the inline-table fix: all 144 week 3 rooms match the original's fingerprint; week 4
   and the exit sweep unchanged; no data bank warnings.
+  After the checksum fix: week 4 WRAM matches for all samples and save RAM matches once
+  $0002-$0005 are left out; 142 of 144 rooms match the fingerprint and screenshots of the
+  other two match; the exit sweep is unchanged apart from timing in area $1E and how the
+  sweep records the hang at entrance $51 (the screen is the same as in the original).
 
 ## 5. Next steps
 
