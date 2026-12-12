@@ -387,6 +387,23 @@ pictures in the same order, with a few slides one frame early or late (sub-micro
 differences that occasionally fall on the other side of a vertical blank; they don't add
 up). Week 4 lockstep, the room sweep (144/144) and the exit sweep are unchanged.
 
+## 5g. Graphics sheets shared item by item (2026-12-12)
+
+The 223 graphics sheets are reached only through the table at `$8E:8000` (bank part), `$80DF`
+(high) and `$81BE` (low); entries `$73`-`$7E` are uncompressed 3bpp sheets of `$600` bytes, the
+rest LZ streams (`tools/gfxsheets.py` parses them; each ends where the next begins). Every
+logged read in banks `$91`-`$96` falls inside a sheet, in all four weeks.
+
+Weeks 1/2/3 have 210/212/212 sheets byte-identical to one of week 4's; only 13/11/11 differ
+(11/10/10 KB). The builder now points week N's table at week 4's copy of each identical sheet,
+stores the others in the space the slideshow packing freed, and fills week N's banks
+`$91`-`$96` with STP (6 windows per week). Verification: week 4 unchanged; 143 of 144 rooms
+match the fingerprint and room `$26`'s screenshot matches the original; the exit sweep matches
+except the known `$58`. Entrance `$4F` hangs in the original too.
+
+Also measured: dropping banks a week leaves empty (`$B4`-`$B7` in week 3) and overlaying small
+banks with disjoint contents saves 5-7 windows per week (weeks 1/2/3 would need 44/43/37).
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,

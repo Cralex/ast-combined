@@ -880,7 +880,13 @@ def main():
 
     if not a.no_pack_slides:
         import slides as SL
-        SL.pack(out, [('4', W4.rom, W4.file_offset), (str(a.week), WN.rom, WN.file_offset)])
+        st = SL.pack(out, [('4', W4.rom, W4.file_offset), (str(a.week), WN.rom, WN.file_offset)])
+        # graphics sheets: week N uses week 4's copy of every identical sheet; its banks $91-$96
+        # are then unused (tools/gfxsheets.py)
+        import gfxsheets as G
+        sh, sd, nb = G.relocate(out, W4, WN, st['store'], SL.cpu)
+        print(f'week {a.week}: {sh} graphics sheets shared with week 4, {sd} stored apart '
+              f'({nb // 1024} KB); banks $91-$96 freed')
 
     # header: CPU $00:FFC0 (ExHiROM) and the old LoROM spot in week 4's bank $80
     for base in (0x40FFC0, 0x00FFC0):

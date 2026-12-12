@@ -284,6 +284,7 @@ def pack(out, weeks, verbose=True):
     stats['tile_ops'] = sum(len(s['ops']) for s in slides)
     stats['list'] = slides
     stats['free'] = store.free()
+    stats['store'] = store
     stats['largest'] = store.largest()
     if verbose:
         print(f"slides: {stats['slides']} slides; tiles stored whole {stats['whole']}, as patches "
