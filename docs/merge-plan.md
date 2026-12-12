@@ -404,6 +404,43 @@ except the known `$58`. Entrance `$4F` hangs in the original too.
 Also measured: dropping banks a week leaves empty (`$B4`-`$B7` in week 3) and overlaying small
 banks with disjoint contents saves 5-7 windows per week (weeks 1/2/3 would need 44/43/37).
 
+## 5h. Indoor rooms: design for sharing (analysis, 2026-12-12)
+
+The room loader (`$80:EAD8`, same in all weeks) reads three levels, all per week:
+
+1. Two `$200`-byte layers per room at `$2B:8000 + room*$400` and `+$200` (rooms 0-143 fill
+   `$AB`-`$AF`): 256 words, 16x16 blocks of 32x32 pixels. Pointers come from the 144-entry
+   tables at `$80:E778`/`$80:E928`.
+2. The dictionary at `$2A:8000` (`[$7C]`, bank `$AA`): block number * 8 gives four 16x16 tile
+   numbers.
+3. The 16x16 tile table at `$8C:8000` (`[$B7]`): tile number * 8 gives four 8x8 tile words.
+
+Identical room bytes don't mean identical rooms across weeks (the dictionary differs in nearly
+every byte), so rooms are compared after decoding to final tile words:
+
+| | Blocks not in week 4 | 16x16 tiles not in week 4 | Layers equal to one of week 4's |
+|---|---|---|---|
+| Week 1 | 302 | 90 | 255 of 288 |
+| Week 2 | 550 | 139 | 234 of 288 |
+| Week 3 | 666 | 149 | 221 of 288 |
+
+Week 4 uses 1,751 blocks and 1,089 tiles; with weeks 1-3 added, 3,076 and 1,400. Both tables are
+limited to 4,096 entries (16-bit index * 8 within one bank), so one combined set fits.
+
+**Plan ("option 2" for rooms, as for the overworld):** append the missing blocks and tiles to
+week 4's dictionary and tile table (in their free space), re-encode every room layer of weeks
+1-3 against the combined tables, and point each week's room tables at week 4's layer where the
+decoded layer is identical, else at the week's own re-encoded layer stored in free space. Week
+N's loader then uses week 4's `$AA` and `$8C:8000` (its two bank immediates set explicitly).
+Each week keeps only 33-67 layers (16-33 KB) instead of banks `$AA`-`$AF` and its own tables.
+Comparing final tile words keeps the rooms exact (tile attributes come from the tile numbers).
+The Master Quest rooms (almost all of their changes are in these banks) would become one more
+set of layers on the same tables.
+
+Still to check before building it: free space after week 4's tables (`$AA` is used up to
+`$CA8F`; the `$8C:8000` table's extent and what follows it), and whether anything else reads
+`$8C:8000`-area entries by number.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
