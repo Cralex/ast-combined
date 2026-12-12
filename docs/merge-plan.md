@@ -437,9 +437,17 @@ Comparing final tile words keeps the rooms exact (tile attributes come from the 
 The Master Quest rooms (almost all of their changes are in these banks) would become one more
 set of layers on the same tables.
 
-Still to check before building it: free space after week 4's tables (`$AA` is used up to
-`$CA8F`; the `$8C:8000` table's extent and what follows it), and whether anything else reads
-`$8C:8000`-area entries by number.
+Checked:
+
+- Week 4's dictionary uses block numbers 0-2,385 (ends at `$AA:CA90`); the rest of `$AA` is
+  empty and never read, room for 1,710 more blocks (1,325 needed), so the combined dictionary
+  can be week 4's own `$AA`, extended in place.
+- Week 4's 16x16 table uses numbers 0-1,310 (ends at `$8C:A8F8`) and code follows right after,
+  so week N gets its own copy of the combined table (about 13 KB, in free space) and its loader's
+  `[$B7]` setup (`LDA #$8000 : STA $B7 : LDA #$008C : STA $B9` at `$80:EB02`) points there.
+- The 16x16 table is read only by the room loader itself (`$80:EB0D`-`$EC9x`). Other uses of
+  `[$B7]` load different pointers (room objects and doors from `$9F:8021`/`$81D1`, `$80:D0ED`),
+  so renumbering its entries affects nothing else. `[$7C]` (the dictionary) is used only there.
 
 ## 5. Next steps
 
