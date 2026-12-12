@@ -334,6 +334,30 @@ after the XL bag, all caused by the overlapping graphics tables.
   With 22 shared banks: all 144 rooms match; the exit sweep matches at all 84 entrances
   that ran; week 4 as before.
 
+## 5e. Space budget for all four weeks (2026-12-12)
+
+Measured with today's builder (`build_merged.py --week N`): week 1 needs 50 windows, week 2
+49, week 3 42 (with 22 banks shared). Code windows must sit at `$xx:8000-FFFF` in `$00-$3F`
+(the only slow-region addresses with the RAM and I/O mirrors), and there are 64 of them for
+weeks 1-3 together, so they need about 21 each.
+
+The slideshows are the bigger problem. Non-empty data in banks `$40-$7F` of each original:
+week 1 1,792 KB, week 2 1,600 KB, week 3 1,600 KB, week 4 1,728 KB, about 6.7 MB of an
+8 MB image. Identical whole banks remove little (weeks 1/2/3 share 5/33/12 banks with week
+4). Position-independent chunks remove much more:
+
+| Chunk | Non-empty slide data | Unique |
+|---|---|---|
+| 8 KB | 4,512 KB | 2,952 KB |
+| 2 KB | 4,034 KB | 2,430 KB |
+| 512 B | 3,732 KB | 2,187 KB |
+
+So the four slideshows hold 2.2-3 MB of distinct data. The builder already rewrites the
+slides' DMA source addresses, so storing each distinct block once and pointing every week's
+slide program at it fits the existing approach. With week 4's main game (2 MB), that leaves
+roughly 3 MB for weeks 1-3: enough, if data-only banks move out of the code windows into
+lower halves and code sharing brings the windows down to about 21 per week.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
