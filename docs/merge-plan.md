@@ -244,10 +244,34 @@ after the XL bag, all caused by the overlapping graphics tables.
     some sprites showed week 4's graphics. Now every bank entry of a split table moves.
   - Week 4's room tables pointed through the low mirror into week 3's rooms.
   - Some "neutral" routines set their own data bank and read week 4's tables.
-- **Verification:** the merged image booted into week 4 matched the original week 4 in all
-  1,700 lockstep samples, with save RAM identical. In week 3, 134 of 144 rooms give the
-  original's exact fingerprint. The other 10 look identical in screenshots; the difference
-  comes from animation or enemy timing, because week 3 runs slower from the windows.
+- **Second round, from play-testing the overworld (2026-12-11):**
+  - *Week 4 NPCs in week 3 after a dungeon exit or flute trip.* Routines are split at every
+    entry point, so a stub like `LDY #$00 : BRA common` ($8D:B9E6) passed as neutral and ran
+    on into week 4's `PHK : PLB` code and sprite tables. Neutral routines now need every
+    branch target and fall-through outside them to be neutral too (418 → 236 at the time).
+  - *Hang after leaving the forest entrance $20.* Code reached only through jump tables
+    wasn't logged, so it was never rewritten and jumped into week 4's banks
+    ($86:B5DF `JSL $9F9DE0`). `tools/extend.py` now reads inline tables after
+    `JSL $80:8801` / `$80:881C` and RTS dispatch (`LDA tbl,Y : DEC A : PHA : RTS`), which
+    added about 13,000 instructions per week.
+  - *Cut bushes, lifted rocks and opened doors drawn wrong.* `$82:F169 LDA #$1000 : STA $CC`
+    stores a tile attribute; because `[$CB]` is a pointer in bank $81, the $10 was taken for a
+    bank and became $90 (vertical flip). Direct-page bytes that are pointers elsewhere now
+    only count as banks for values from $80 up.
+  - *World map background missing in week 4.* `$8E:9419 LDA #$21 : STA $02` loads the Mode 7
+    map through `[$00]` from the low mirror, which in the merged image shows week 3. Week 4's
+    low banks $01–$3F now move to $81–$BF wherever they're used as banks.
+  - Immediate loads are now followed only through their own register (`LDY #$06` was taken
+    as the bank stored by a later `STA $02`).
+  - `sweep.py --exit` walks back out of every entrance and records the area, the sprite types
+    loaded and a hash of the background tilemaps, to check the full overworld load.
+- **Verification (after the second round):** booted into week 4, the merged image runs in
+  lockstep with the original for all 1,700 samples; the only WRAM difference is the pointer
+  bank at $D2 ($B0 for $30, the same ROM), and save RAM is identical. In week 3, 138 of 144
+  rooms give the original's exact fingerprint; the rest differ by animation or enemy timing,
+  because week 3 runs slower from the windows. The exit sweep matches the original at 83 of
+  84 entrances (the other is an octorok that despawns at a different moment); entrances
+  $51 and $54-$57 hang in the original week 3 too.
 
 ## 5. Next steps
 

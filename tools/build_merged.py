@@ -118,12 +118,16 @@ class Week:
 
     def bank(self, b):
         """New value for a bank number used on its own (pointer bank byte, data bank, DMA).
-        Week 4 keeps its main-game banks (its few low-mirror uses are patched separately)."""
+        Week 4 moves its low-mirror banks $01-$3F up to $81-$BF: the same ROM in LoROM, but in
+        the merged image $00-$3F show another week (e.g. the world map at $8E:9419 loads its
+        Mode 7 data through [$00] with bank $21)."""
         n = b & 0x3F
         if 0x40 <= b <= 0x7D or b >= 0xC0:
             return (0xC0 if self.low else 0x40) | n
         if self.low and (0x80 <= b <= 0xBF or b <= 0x3F):
             return (0x80 | n) if n in self.shared else n
+        if not self.low and 0x01 <= b <= 0x3F:
+            return 0x80 | b
         return None
 
 
@@ -166,8 +170,13 @@ def patch(W, out, counts):
     sinks = {o + 2 for _, _, _, _, mode, _, o in ins if mode in ('dpil', 'dpily') and o is not None}
     sinks = {a for a in sinks if a >= 0x10}
 
-    def bank_sink(j, a):
-        return a in sinks or used_as_bank(ins, j, a, index=index)
+    def bank_sink(j, a, v=None):
+        """Is direct-page byte a the bank of a pointer? A sink used as a pointer elsewhere only
+        counts for v >= $80 (a bank the original code would use): $CC-$CD hold [$CB] in bank
+        $81 but a tile attribute in $82 ($82:F169 LDA #$1000 : STA $CC; ORA $CC)."""
+        if used_as_bank(ins, j, a, index=index):
+            return True
+        return a in sinks and (v is None or v >= 0x80)
 
     # RAM variables that hold a bank: loaded and then stored as a DMA source bank ($43x4), a
     # pointer's bank byte, or pulled into DB (e.g. $1E7E: set from $8C:E375,X, used at $80:8BC2).
@@ -224,8 +233,14 @@ def patch(W, out, counts):
         # immediates that end up as a bank number, a DMA source address, or a pointer's bank
         if mode in ('imm8', 'immM', 'immX') and m in ('LDA', 'LDX', 'LDY'):
             wide = length == 3
+            reg = m[2]
             for j in range(k + 1, min(k + 4, len(ins))):
                 _, _, _, m2, mode2, l2, o2 = ins[j]
+                # follow the loaded register only (LDY #$06 : LDA $8073,Y : STA $02 stores A)
+                if m2 in ('LDA', 'LDX', 'LDY', 'PLA', 'PLX', 'PLY') and m2[2] == reg:
+                    break
+                if m2 in ('STA', 'STX', 'STY', 'PHA', 'PHX', 'PHY') and m2[2] != reg:
+                    continue
                 if m2 in ('JSR', 'JSL', 'BRA') and m == 'LDA' and o2 is not None:
                     # the bank passed in A to a routine whose first instruction stores it as a
                     # pointer's bank (for example LDA #$99 : JSL $808969 -> STA $02 : JSR upload)
@@ -274,7 +289,7 @@ def patch(W, out, counts):
                         if nb is not None and nb != v:
                             put(pc, length, (operand & 0xFF00) | nb); note('bank variable')
                         break
-                    if mode2 == 'dp' and bank_sink(j, o2):            # low byte is a bank
+                    if mode2 == 'dp' and bank_sink(j, o2, operand & 0xFF):            # low byte is a bank
                         v = operand & 0xFF
                         if wide and operand >> 8:
                             break
@@ -283,7 +298,7 @@ def patch(W, out, counts):
                             put(pc, length, (operand & 0xFF00) | nb); note('pointer bank')
                         elif v == 0x70:
                             print(f'  check: save RAM pointer bank at {D.lorom_snes(pc):06X}')
-                    elif wide and mode2 == 'dp' and bank_sink(j, o2 + 1):     # high byte is a bank
+                    elif wide and mode2 == 'dp' and bank_sink(j, o2 + 1, operand >> 8):     # high byte is a bank
                         v = operand >> 8
                         nb = W.bank(v)
                         if nb is not None and nb != v:
@@ -563,8 +578,25 @@ def neutral_routines(W4, WN, shared):
                         return False
         return True
     neutral = {st for st, ins in cand.items() if ok_static(ins)}
+    # Where control leaves a routine other than by call or return: branches to outside it, and
+    # falling off its last instruction (routines are split at every entry point, so a stub like
+    # LDY #$00 : BRA common runs on into code that may not be neutral). Those must be neutral too.
+    STOP = {'RTS', 'RTL', 'RTI', 'JMP', 'JML', 'BRA', 'BRL', 'STP'}
+    exits = {}
+    for st in neutral:
+        pcs = {x[0] for x in cand[st]}
+        ex = set()
+        for pc, f, op, m, mode, length, o in cand[st]:
+            if mode in ('rel8', 'rel16') and o is not None:
+                off = o - 256 if length == 2 and o > 127 else o - 65536 if length == 3 and o > 32767 else o
+                t = (pc & ~0x7FFF) | ((pc + length + off) & 0x7FFF)
+                if t not in pcs:
+                    ex.add(t)
+            if m not in STOP and pc + length not in pcs:
+                ex.add(pc + length)
+        exits[st] = ex
     while True:
-        drop = set()
+        drop = {st for st in neutral if any(t not in neutral and (t >> 15) not in shared for t in exits[st])}
         for st in neutral:
             for pc, f, op, m, mode, length, o in cand[st]:
                 if m in ('JSL', 'JML') and mode == 'long' and D.is_rom(o) and ((o >> 16) & 0x7F) < 0x40:

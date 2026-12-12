@@ -11,6 +11,9 @@ Rules, chosen to avoid decoding data as code:
   dispatcher that never returns to the call site.
 - A path is discarded if it runs into bytes logged as data, hits BRK/COP/STP/WDM, or leaves ROM.
 - PLP, XCE, RTI and RTS/RTL end a path (flags after them are unknown or the path is done).
+- Inline jump tables after JSL $80:8801 (2-byte entries in the caller's bank) and JSL $80:881C
+  (3-byte entries) are read until logged code, a byte an entry points to, or an entry that
+  isn't a ROM address (zero entries are skipped); the dispatcher jumps with 8-bit registers.
 """
 import sys
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
@@ -49,9 +52,83 @@ def returning_targets(rom, cdl):
     return ok
 
 
+JUMP_TABLES = {0x808801: 2, 0x80881C: 3}       # dispatcher -> entry size
+
+
+def jump_tables(rom, cdl, ins):
+    """(target, flags) of every jump-table entry: inline tables after a call to a dispatcher,
+    and RTS dispatch (LDA table,X/Y : DEC A : PHA : [SEP] : RTS; the entries are the targets).
+    A table ends at an entry that points into the middle of a known instruction."""
+    found = []
+    ins = list(ins)
+    starts = {x[0] for x in ins}
+    for i, (pc, f, op, m, mode, length, operand) in enumerate(ins):
+        bias = 0
+        if m == 'LDA' and mode in ('absx', 'absy') and operand >= 0x8000 and not f & MF:
+            seq = [x[3] for x in ins[i + 1:i + 5]]
+            if seq[:2] != ['DEC', 'PHA'] or 'RTS' not in seq[2:4]:
+                continue
+            size, bias, bank = 2, 0, pc >> 15
+            p, stop = bank * 0x8000 + (operand & 0x7FFF), (bank + 1) * 0x8000
+            flags = None                   # registers as at the RTS
+            for x in ins[i + 1:i + 5]:
+                if x[3] == 'RTS':
+                    flags = x[1] & (MF | XF); break
+            found.extend(_table(rom, cdl, p, stop, size, bias, bank, starts, flags))
+            continue
+        if m != 'JSL' or mode != 'long' or (operand | 0x800000) not in JUMP_TABLES:
+            continue
+        size = JUMP_TABLES[operand | 0x800000]
+        bank = pc >> 15
+        found.extend(_table(rom, cdl, pc + length, (bank + 1) * 0x8000, size, 0, bank, starts, MF | XF))
+    return found
+
+
+def _table(rom, cdl, p, stop, size, bias, bank, starts, flags):
+    found = []
+    if True:
+        while p + size <= stop:
+            if any(cdl[k] & CODE for k in range(p, p + size)):
+                break
+            v = int.from_bytes(rom[p:p + size], 'little')
+            if v == 0:                       # unused entry
+                p += size
+                continue
+            if size == 2:
+                v += bias
+                if v < 0x8000 or v > 0xFFFF:
+                    break
+                t = bank * 0x8000 + (v & 0x7FFF)
+            else:
+                if not D.is_rom(v) or ((v >> 16) & 0x7F) >= 0x40:
+                    break
+                t = D.lorom_pc(v)
+            if cdl[t] & CODE and t not in starts:
+                break                        # into the middle of an instruction: not a table entry
+            if not cdl[t] & CODE and (cdl[t] & DATA or rom[t] in BAD):
+                break
+            found.append((t, flags))
+            if t >> 15 == bank and t > p:
+                stop = min(stop, t)
+            p += size
+    return found
+
+
 def extend(rom, cdl, seeds=()):
     """seeds: extra (file_offset, MX flags) entry points known from outside the logs."""
     cdl = bytearray(cdl)
+    total = 0
+    while True:
+        new = jump_tables(rom, cdl, D.sweep(rom, cdl))
+        new = [(t, fl) for t, fl in new if not cdl[t] & CODE]
+        cdl, added = _extend(rom, cdl, list(seeds) + new)
+        total += added
+        seeds = ()
+        if not added:
+            return cdl, total
+
+
+def _extend(rom, cdl, seeds=()):
     ret_ok = returning_targets(rom, cdl)
     work = [(pc, fl, True) for pc, fl in seeds]
     for pc, f, op, m, mode, length, operand in D.sweep(rom, cdl):

@@ -10,6 +10,9 @@ local WARP = __WARP__
 -- ROOM >= 0 (with WARP set): replace the room the entrance loads, right after the loader
 -- stores it (STA $A0 at $82:D008; ROOMHOOK is $82:D00A, or $02:D00A for a low-bank week).
 local ROOM, ROOMHOOK = __ROOM__, __ROOMHOOK__
+-- HOLD (with WARP): hold this direction while in the dungeon after the warp, so Link walks back
+-- out and the overworld loads in full (the path taken after a dungeon exit)
+local HOLD = "__HOLD__"
 
 -- HALF: sample every other pixel and row (128x120), so the image fits one chunk and the run
 -- need not repeat exactly (merged builds aren't frame-exact against their original).
@@ -54,6 +57,8 @@ emu.addEventCallback(function()
   elseif mod == 0x00 or mod == 0x01 then
     local p = frame % 40
     if p == 0 then inp.start = true elseif p == 20 then inp.a = true end
+  elseif KEEP and warped and HOLD ~= "" and mod == 0x03 then
+    inp[HOLD] = true
   elseif mod == 0x0A then
     if frame % 60 == 0 then inp.start = true end
   elseif not KEEP then

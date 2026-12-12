@@ -19,6 +19,10 @@ local ROOMS = __ROOMS__
 -- MIRROR: instead of LO..HI, trace every instruction run and every byte read through the
 -- $00-$3F:8000-FFFF mirror of the main game (the true bank is recorded, so $2A stays $2A).
 local MIRROR = __MIRROR__
+-- EXIT: after each warp, hold Down until Link walks back out, wait for the overworld to settle,
+-- and record the area, the sprite types loaded and the background tilemaps instead of the
+-- screen: a check of the full overworld load that follows a dungeon exit.
+local EXIT = __EXIT__
 -- Where the game's mode dispatcher and the room loader's STA $A0 are: $80:8136 and $82:D00A in
 -- the original weeks; a week running from the low banks of a merged image has them at $00/$02.
 local DISPATCH, ROOMHOOK = __DISPATCH__, __ROOMHOOK__
@@ -80,6 +84,7 @@ emu.addEventCallback(function()
   -- Presses follow the mode, not the clock, so a slower build still loads the same file:
   -- Start on the title, then A once the file select has settled.
   if mod ~= lastmode then lastmode, inmode = mod, 0 else inmode = inmode + 1 end
+  if EXIT and since ~= nil and mod == 0x03 then inp.down = true end
   if state == nil then
     if mod == 0x00 and inmode % 60 == 30 then inp.start = true end
     if mod == 0x01 and inmode % 120 == 90 then inp.a = true end
@@ -111,7 +116,7 @@ end
 
 -- Savestates can only be made and loaded inside an exec callback, so the sweep runs from the
 -- game's mode dispatcher ($80:8136, the same in all four weeks), which runs once per game frame.
-local lasttick, rescue = 0, nil
+local lasttick, rescue, outside = 0, nil, 0
 
 local function warp()
   emu.loadSavestate(state)
@@ -139,8 +144,28 @@ emu.addMemoryCallback(function()
     if playing >= 60 then state = emu.createSavestate() end
     return
   end
-  if since == nil then warp(); return end
+  if since == nil then warp(); outside = 0; return end
   since = since + 1
+  if EXIT then
+    local md = emu.read(0x10, wram)
+    if md == 0x05 and emu.read(0x11, wram) == 0 and since > 60 then outside = outside + 1 else outside = 0 end
+    if outside >= 90 or since >= WAIT * 4 then
+      -- sprite types in use (16 slots: type $0E20,X, state $0DD0,X), as a sorted list
+      local types = {}
+      for x = 0, 15 do
+        if emu.read(0x0DD0 + x, wram) ~= 0 then types[#types + 1] = emu.read(0x0E20 + x, wram) end
+      end
+      table.sort(types)
+      local sh = 0
+      for _, t in ipairs(types) do sh = (sh * 31 + t + 1) & 0xFFFF end
+      local vh = 0
+      for a = 0, 0x3FFF do vh = (vh * 31 + emu.read(a, emu.memType.snesVideoRam)) & 0xFFFFFF end
+      results[#results + 1] = { ent, md, emu.read(0x8A, wram), sh & 0xFF, sh >> 8, vh & 0xFF, (vh >> 8) & 0xFF, vh >> 16 }
+      ent = ent + 1; since = nil
+      if ent > LAST then finish() end
+    end
+    return
+  end
   if since >= WAIT then
     local h = screenhash()
     results[#results + 1] = { ent, emu.read(0x10, wram), emu.read(0xA0, wram), emu.read(0xA1, wram),

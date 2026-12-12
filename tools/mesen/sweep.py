@@ -7,6 +7,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('rom'); ap.add_argument('save')
 ap.add_argument('--first', default='0'); ap.add_argument('--last', default='0x84')
 ap.add_argument('--wait', default='300'); ap.add_argument('--rooms', default='-1', help='entrance to enter for a room sweep')
+ap.add_argument('--exit', action='store_true', help='walk back out of each entrance; record area, sprite types, tilemap hash')
 ap.add_argument('--low', action='store_true', help='the week runs from the low banks of a merged image')
 ap.add_argument('--mirror', action='store_true', help='trace use of the $00-$3F mirror instead of --banks'); ap.add_argument('--banks', default='A0-BF')
 a = ap.parse_args()
@@ -18,7 +19,7 @@ shutil.copy(a.save, dst)
 lo, hi = a.banks.split('-')
 here = os.path.dirname(os.path.abspath(__file__))
 lua = open(os.path.join(here, 'sweep.lua')).read()
-for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__ROOMS__', a.rooms), ('__MIRROR__', 'true' if a.mirror else 'false'),
+for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__ROOMS__', a.rooms), ('__MIRROR__', 'true' if a.mirror else 'false'), ('__EXIT__', 'true' if a.exit else 'false'),
              ('__DISPATCH__', '0x008136' if a.low else '0x808136'), ('__ROOMHOOK__', '0x02D00A' if a.low else '0x82D00A'), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
     lua = lua.replace(k, v)
 script = os.path.splitext(os.path.abspath(a.rom))[0] + '.sweep.lua'
@@ -30,9 +31,12 @@ os.remove(dst); os.remove(script)
 if d[0x0C:0x10] != b'SWP1':
     sys.exit('no results: the run did not finish (raise --timeout or sweep fewer entries)')
 n = d[0] | d[1] << 8
-print('# entrance mode room ow screenhash')
+print('# entrance mode ' + ('area sprites tilemaps' if a.exit else 'room ow screenhash'))
 for i in range(n):
     r = d[0x10 + i * 8:0x18 + i * 8]
+    if a.exit:
+        print(f'{(int(a.first, 0) + i):03X} {r[1]:02X} {r[2]:02X} {r[3] | r[4] << 8:04X} {int.from_bytes(r[5:8], "little"):06X}')
+        continue
     print(f'{(int(a.first, 0) + i):03X} {r[1]:02X} {r[2] | r[3] << 8:04X} {r[4]:02X} {int.from_bytes(r[5:8], "little"):06X}')
 m = d[0x1000] | d[0x1001] << 8
 print(f'# readers ({m})')
