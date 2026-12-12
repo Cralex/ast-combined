@@ -297,6 +297,20 @@ after the XL bag, all caused by the overlapping graphics tables.
     declare, $70:2000 is $70:0000, so each save overwrote the flags of rooms $01 and $02.
     Nothing reads the checksum; the builder now turns those stores into NOPs (5 per week).
     The user's save was repaired by clearing room $02's chest and key bits (doors kept).
+  - *Garbled text box (the mole's hint, overworld area $3B).* Not reproduced: replayed from
+    the savestate, every page matches the original pixel for pixel. Mashing A tears one
+    frame differently from the original, but VRAM is identical and WRAM differs only in bank
+    bytes, so that is register-write timing, not data. Open; one guess is a broadcast
+    subtitle on screen at the same time (both use the bottom of the screen).
+  - *Speed.* Idle-loop passes from a clean boot match the original within one pass (dungeon:
+    2,237,140 vs 2,237,142): the originals' busy code already runs in slow banks, so week 3
+    needs no move into the fast region to match. Week 4's slideshow already plays from the
+    slow region, and slideshows are mostly DMA, so all slideshows could live there.
+  - *More sharing.* `extend.py` continues past `PLP` when the matching `PHP` is on the same
+    path with balanced pushes; the hook finder skips filler bytes after unconditional jumps
+    (week 4's restoration JMLs, e.g. $87:AEA7). Week 3 now shares 22 banks ($85, $87, $9E
+    added; 874 hooks), 42 windows used. The hooks cost about 1.4% of idle time in the
+    overworld (none measurable in the dungeon); most are long calls into unshared banks.
   - The black flash at the top of the screen when opening the menu is the original game's:
     the frames match the original week 3 exactly.
 - **Verification (after the second round):** booted into week 4, the merged image runs in
@@ -317,6 +331,8 @@ after the XL bag, all caused by the overlapping graphics tables.
   $0002-$0005 are left out; 142 of 144 rooms match the fingerprint and screenshots of the
   other two match; the exit sweep is unchanged apart from timing in area $1E and how the
   sweep records the hang at entrance $51 (the screen is the same as in the original).
+  With 22 shared banks: all 144 rooms match; the exit sweep matches at all 84 entrances
+  that ran; week 4 as before.
 
 ## 5. Next steps
 

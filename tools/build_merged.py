@@ -683,8 +683,14 @@ def hook_bank(n, W4, WN, img4, imgN, out, free):
     both = sorted(set(starts4) & set(startsN))
     import bisect
 
+    UNCOND = ('JML', 'JMP', 'BRA', 'BRL', 'RTS', 'RTL', 'RTI')
+    keys4, keysN = sorted(starts4), sorted(startsN)
+
     def walk(starts, a, limit):
-        """Instruction boundaries reached from a by following one week's instruction chain."""
+        """Instruction boundaries reached from a by following one week's instruction chain.
+        Bytes after an unconditional jump up to the next known instruction are filler (week 4's
+        restoration-patch JMLs leave a few never-run bytes behind, e.g. $87:AEAB)."""
+        keys = keys4 if starts is starts4 else keysN
         seen, q = set(), a
         while q <= limit:
             seen.add(q)
@@ -692,6 +698,10 @@ def hook_bank(n, W4, WN, img4, imgN, out, free):
             if x is None:
                 break
             q += x[5]
+            if x[3] in UNCOND and q not in starts:
+                k = bisect.bisect_left(keys, q)
+                if k < len(keys) and keys[k] - q <= 8:
+                    q = keys[k]
         seen.add(q)
         return seen
 
@@ -738,6 +748,8 @@ def hook_bank(n, W4, WN, img4, imgN, out, free):
             code, q = [], a
             while q < b:
                 x = starts.get(q)
+                if x is None and code and code[-1][2] in UNCOND:
+                    break                     # filler after an unconditional jump: never runs
                 if x is None:
                     return 0, f'week {wk}: no instruction at {D.lorom_snes(q):06X}'
                 op, m, mode, length, operand = x[2], x[3], x[4], x[5], x[6]

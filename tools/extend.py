@@ -10,7 +10,9 @@ Rules, chosen to avoid decoding data as code:
   (its fall-through is logged). This skips ALttP's inline jump tables, which follow a call to a
   dispatcher that never returns to the call site.
 - A path is discarded if it runs into bytes logged as data, hits BRK/COP/STP/WDM, or leaves ROM.
-- PLP, XCE, RTI and RTS/RTL end a path (flags after them are unknown or the path is done).
+- XCE, RTI and RTS/RTL end a path (flags after them are unknown or the path is done). PLP
+  ends it too, unless a PHP earlier on the same path saved the flags and the pushes and pulls
+  in between balance: then the path continues with the flags PHP saved.
 - Inline jump tables after JSL $80:8801 (2-byte entries in the caller's bank) and JSL $80:881C
   (3-byte entries) are read until logged code, a byte an entry points to, or an entry that
   isn't a ROM address (zero entries are skipped); the dispatcher jumps with 8-bit registers.
@@ -220,6 +222,7 @@ def _extend(rom, cdl, seeds=()):
         if not 0 <= start < len(rom) or cdl[start] & (CODE | DATA):
             continue
         path, pc, ok, more = [], start, True, []
+        pstack = []                    # [flags at PHP, pushes since]: PLP restores them if balanced
         while True:
             if pc >= len(rom) or rom[pc] in BAD:
                 ok = False; break
@@ -236,7 +239,17 @@ def _extend(rom, cdl, seeds=()):
                 fl &= ~(operand & (MF | XF))
             elif m == 'SEP':
                 fl |= operand & (MF | XF)
-            if m in END or m in ('PLP', 'XCE'):
+            if m == 'PHP':
+                pstack.append([fl, 0])
+            elif pstack and m in PUSH:
+                pstack[-1][1] += 1
+            elif pstack and m in PULL and m != 'PLP':
+                pstack[-1][1] -= 1
+            if m == 'PLP':
+                if not pstack or pstack[-1][1] != 0:
+                    break
+                fl = pstack.pop()[0]               # the flags PHP saved (REP/SEP above undone)
+            elif m in END or m == 'XCE':
                 break
             if m in ('JSR', 'JSL'):
                 t = targets(pc, m, mode, length, operand)
