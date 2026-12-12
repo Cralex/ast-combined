@@ -286,6 +286,11 @@ after the XL bag, all caused by the overlapping graphics tables.
     logged code returns (no pull below its own pushes, no inline-table dispatch) even if no
     logged call returned. About 17,000 more code bytes per week; week 3 now shares 19 banks
     (5 with 270 hooks). `$02:878C` still holds an unrewritten call, but nothing reaches it.
+  - *Room graphics changing after opening the dungeon map.* The data bank $80 once more:
+    week 3's map and menu code dispatches through `JSL $80:881C` tables of 3-byte addresses
+    ($0A:A12D), whose bank bytes were never rewritten, so it ran week 4's $8A routines, one
+    of which calls the sound upload's `PHK : PLB`. This was so from the first merged build.
+    The builder now rewrites the banks in those inline tables (16 entries in week 3).
   - The black flash at the top of the screen when opening the menu is the original game's:
     the frames match the original week 3 exactly.
 - **Verification (after the second round):** booted into week 4, the merged image runs in
@@ -300,6 +305,8 @@ after the XL bag, all caused by the overlapping graphics tables.
   After the mode-table fix: week 4 unchanged; 142 of 144 week 3 rooms match; the exit sweep
   matches at 87 of 88 entrances (the octorok again); no data bank warnings. Verification now
   runs 4 emulators at once (about 12 minutes).
+  After the inline-table fix: all 144 week 3 rooms match the original's fingerprint; week 4
+  and the exit sweep unchanged; no data bank warnings.
 
 ## 5. Next steps
 

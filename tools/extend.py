@@ -139,7 +139,8 @@ def jump_tables(rom, cdl, ins):
     return found
 
 
-def _table(rom, cdl, p, stop, size, bias, bank, starts, flags):
+def _table(rom, cdl, p, stop, size, bias, bank, starts, flags, pos=None):
+    """Entries of one table from p: [(target, flags)]; pos, if given, collects entry offsets."""
     found = []
     if True:
         while p + size <= stop:
@@ -163,6 +164,8 @@ def _table(rom, cdl, p, stop, size, bias, bank, starts, flags):
             if not cdl[t] & CODE and (cdl[t] & DATA or rom[t] in BAD):
                 break
             found.append((t, flags))
+            if pos is not None:
+                pos.append(p)
             if t >> 15 == bank and t > p:
                 stop = min(stop, t)
             p += size

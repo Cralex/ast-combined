@@ -452,6 +452,23 @@ def patch(W, out, counts):
             note('bank table'); counts['bank table bytes'] = counts.get('bank table bytes', 0) + len(changed)
         print(f'  bank table at {t:06X} ({kind}, {n} entries): {len(changed)} rewritten')
 
+    # inline 3-byte tables after JSL $80:881C hold full addresses: their banks move with the
+    # week (week 3's $0A:A12D table sent the map and menu code into week 4's $8A)
+    starts = {pc for pc, *_ in ins}
+    for pc, f, op, m, mode, length, operand in ins:
+        if m != 'JSL' or mode != 'long' or (operand | 0x800000) != 0x80881C:
+            continue
+        pos, bank = [], pc >> 15
+        E._table(W.rom, W.cdl, pc + length, (bank + 1) * 0x8000, 3, 0, bank, starts, D.MF | D.XF, pos)
+        for q in pos:
+            v = int.from_bytes(W.rom[q:q + 3], 'little')
+            a = W.address(v)
+            if a is not None and a != v:
+                o = W.file_offset(q)
+                if o is None:
+                    sys.exit(f'week {W.week}: inline table entry in shared bank at {D.lorom_snes(q):06X}')
+                out[o:o + 3] = a.to_bytes(3, 'little'); note('inline table entry')
+
     # save routine(s) that set DB to save RAM: their short addresses move to $6000-$7FFF
     starts = {pc for pc, *_ in ins}
     for plb in W.sram_db:
