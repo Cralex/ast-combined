@@ -840,6 +840,7 @@ def main():
     ap.add_argument('--no-hooks', action='store_true', help='share only identical data banks')
     ap.add_argument('--only', help='hook only these banks, e.g. 81,86 (for testing)')
     ap.add_argument('--boot', type=int, help='week the vectors start (default: --week); 4 for week 4')
+    ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
     W4, WN = Week(4, False), Week(a.week, True)
     share(WN, W4)
@@ -876,6 +877,10 @@ def main():
             if out[o] != 0x5C:
                 sys.exit(f'unexpected vector stub at $00:{at:04X}')
             out[o + 1:o + 4] = tgt.to_bytes(3, 'little')
+
+    if not a.no_pack_slides:
+        import slides as SL
+        SL.pack(out, [('4', W4.rom, W4.file_offset), (str(a.week), WN.rom, WN.file_offset)])
 
     # header: CPU $00:FFC0 (ExHiROM) and the old LoROM spot in week 4's bank $80
     for base in (0x40FFC0, 0x00FFC0):

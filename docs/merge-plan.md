@@ -358,6 +358,35 @@ slide program at it fits the existing approach. With week 4's main game (2 MB), 
 roughly 3 MB for weeks 1-3: enough, if data-only banks move out of the code windows into
 lower halves and code sharing brings the windows down to about 21 per week.
 
+## 5f. Slideshow packing (2026-12-12)
+
+`tools/slides.py` (run by `build_merged.py` unless `--no-pack-slides`) stores the slideshows
+of the weeks in the image once. A slide is two banks: 56 KB of 8bpp tiles (mode 3, BG1 only;
+BG2 is unused but shares the 256-colour palette and VRAM is nearly full, so text overlays
+are impractical), the tilemap at `$E100` and palette at `$EA00`, and the program at `$F000`.
+
+- Each distinct tilemap block (`$0C00` bytes, which contains the palette at +`$900`) is stored
+  once; both uploads point at it.
+- Each slide's tiles are stored whole, or only the tiles that differ from an earlier slide
+  (slides that differ in their text need only those tiles). The upload writes every tile once,
+  in VRAM order, each run from wherever it is stored, and all-zero runs are DMA fills.
+- The two tile uploads in each program become calls to a small loader with a per-slide list,
+  split at the original's boundary (tiles below VRAM byte `$A000`, then the rest) so each part
+  still starts after a vertical blank. The replacements leave A and X as the originals did:
+  the fade-in counts up from A (leaving A at `$10` made it instant).
+- Programs stay where the builder placed them; the rest of the slide banks becomes free.
+
+Weeks 3 and 4: 52 slides, 14 stored whole, 30 as patches, 8 identical to another; 44
+tilemaps; 1,805 KB of the 3.3 MB slide area free. All four weeks would need about 2.5 MB
+(tiles 1,901 KB, tilemaps 207 KB, the 4 KB program areas 420 KB, which could shrink).
+
+**Verification:** replaying every slide's uploads reproduces the original tiles and tilemap
+(checked at build time). In the emulator, week 4's intro gives the same pictures at the same
+frames as the unpacked build; week 3's intro and both end-of-week shows give the same
+pictures in the same order, with a few slides one frame early or late (sub-microsecond
+differences that occasionally fall on the other side of a vertical blank; they don't add
+up). Week 4 lockstep, the room sweep (144/144) and the exit sweep are unchanged.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
