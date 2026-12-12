@@ -278,6 +278,14 @@ after the XL bag, all caused by the overlapping graphics tables.
     calls to the inline jump-table helpers (279 → 276 routines for week 3).
   - `sweep.lua` now counts frames where the data bank at the mode dispatcher isn't the
     dispatcher's own bank, and `sweep.py` prints a warning with the first entrance or room.
+  - *Pit walls drawn as pit, and the pit hurting instead of dropping a floor (room $42).*
+    The same data bank $80 again, by another route: game mode $15 ($02:8565) never ran in
+    any logged playthrough, so its `JSL $8083D0` was never rewritten and reached week 4's
+    `PHK : PLB`. `tools/extend.py` now takes the 24 mode-table entries as entry points,
+    follows in-bank `JSR`/`JMP (abs,X)` tables, and continues after a call whose target's
+    logged code returns (no pull below its own pushes, no inline-table dispatch) even if no
+    logged call returned. About 17,000 more code bytes per week; week 3 now shares 19 banks
+    (5 with 270 hooks). `$02:878C` still holds an unrewritten call, but nothing reaches it.
   - The black flash at the top of the screen when opening the menu is the original game's:
     the frames match the original week 3 exactly.
 - **Verification (after the second round):** booted into week 4, the merged image runs in
@@ -289,6 +297,9 @@ after the XL bag, all caused by the overlapping graphics tables.
   $51 and $54-$57 hang in the original week 3 too. After the third round: the same, except 136
   of 144 rooms match the sweep's fingerprint, and screenshots of the 8 others match the
   original's.
+  After the mode-table fix: week 4 unchanged; 142 of 144 week 3 rooms match; the exit sweep
+  matches at 87 of 88 entrances (the octorok again); no data bank warnings. Verification now
+  runs 4 emulators at once (about 12 minutes).
 
 ## 5. Next steps
 

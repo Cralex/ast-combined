@@ -14,6 +14,9 @@ Rules, chosen to avoid decoding data as code:
 - Inline jump tables after JSL $80:8801 (2-byte entries in the caller's bank) and JSL $80:881C
   (3-byte entries) are read until logged code, a byte an entry points to, or an entry that
   isn't a ROM address (zero entries are skipped); the dispatcher jumps with 8-bit registers.
+- In-bank tables of JSR/JMP (abs,X) are read the same way, with the flags at the jump.
+- The 24 entries of the game-mode table ($80:80EE/$8106/$811E, all weeks) are entry points:
+  a mode the playthroughs never entered (week 3's $15 at $02:8565) is otherwise never found.
 """
 import sys
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
@@ -41,14 +44,61 @@ def targets(pc, m, mode, length, operand):
     return []
 
 
+PUSH = {'PHA': 1, 'PHX': 1, 'PHY': 1, 'PHB': 1, 'PHK': 1, 'PHD': 1, 'PHP': 1, 'PEA': 1, 'PEI': 1, 'PER': 1}
+PULL = {'PLA', 'PLX', 'PLY', 'PLB', 'PLD', 'PLP'}
+
+
+def _returns(rom, cdl, t, ret, limit=200):
+    """Static check over logged code: every path from t that is followed reaches `ret` (RTS or
+    RTL), none pulls more than it pushed (which would take the return address), none calls an
+    inline jump-table dispatcher, and at least one path ends in `ret`."""
+    seen, work, found = set(), [(t, 0)], False
+    while work:
+        pc, depth = work.pop()
+        while True:
+            if (pc, depth) in seen or len(seen) > limit:
+                break
+            seen.add((pc, depth))
+            if pc >= len(cdl) or not cdl[pc] & CODE:
+                return False
+            op, m, mode, length, operand = D.decode(rom, pc, cdl[pc])
+            if m in PUSH:
+                depth += 1
+            elif m in PULL:
+                depth -= 1
+                if depth < 0:
+                    return False
+            if m == 'JSL' and mode == 'long' and (operand | 0x800000) in JUMP_TABLES:
+                return False
+            if m in ('RTS', 'RTL', 'RTI'):
+                if m != ret:
+                    return False
+                found = True; break
+            if m in ('JMP', 'JML') and mode not in ('abs', 'long') or m == 'STP':
+                return False
+            for x in targets(pc, m, mode, length, operand):
+                if m in BRANCH or m in ('BRA', 'BRL', 'JMP', 'JML'):
+                    work.append((x, depth))
+            if m in ('BRA', 'BRL', 'JMP', 'JML'):
+                break
+            pc += length
+    return found
+
+
 def returning_targets(rom, cdl):
-    """Call targets for which at least one logged call site has a logged fall-through."""
-    ok = set()
+    """Call targets for which at least one logged call site has a logged fall-through, or
+    whose logged code returns (see _returns)."""
+    ok, calls = set(), {}
     for pc, f, op, m, mode, length, operand in D.sweep(rom, cdl):
         if m in ('JSR', 'JSL'):
             t = targets(pc, m, mode, length, operand)
             if t and pc + length < len(cdl) and cdl[pc + length] & CODE:
                 ok.add(t[0])
+            elif t:
+                calls[t[0]] = 'RTS' if m == 'JSR' else 'RTL'
+    for t, ret in calls.items():
+        if t not in ok and _returns(rom, cdl, t, ret):
+            ok.add(t)
     return ok
 
 
@@ -64,6 +114,11 @@ def jump_tables(rom, cdl, ins):
     starts = {x[0] for x in ins}
     for i, (pc, f, op, m, mode, length, operand) in enumerate(ins):
         bias = 0
+        if m in ('JSR', 'JMP') and mode == 'absxi' and operand >= 0x8000:
+            bank = pc >> 15
+            found.extend(_table(rom, cdl, bank * 0x8000 + (operand & 0x7FFF), (bank + 1) * 0x8000,
+                                2, 0, bank, starts, f & (MF | XF)))
+            continue
         if m == 'LDA' and mode in ('absx', 'absy') and operand >= 0x8000 and not f & MF:
             seq = [x[3] for x in ins[i + 1:i + 5]]
             if seq[:2] != ['DEC', 'PHA'] or 'RTS' not in seq[2:4]:
@@ -114,9 +169,23 @@ def _table(rom, cdl, p, stop, size, bias, bank, starts, flags):
     return found
 
 
+MODE_TABLE = (0x80EE, 0x8106, 0x811E, 24)      # low, high, bank parts in bank $80; entries
+
+
+def mode_table(rom):
+    lo, hi, bk, n = (D.lorom_pc(0x800000 | a) if a > 0xFF else a for a in MODE_TABLE)
+    out = []
+    for e in range(n):
+        v = rom[lo + e] | rom[hi + e] << 8 | rom[bk + e] << 16
+        if D.is_rom(v) and ((v >> 16) & 0x7F) < 0x40:
+            out.append((D.lorom_pc(v), MF | XF))
+    return out
+
+
 def extend(rom, cdl, seeds=()):
     """seeds: extra (file_offset, MX flags) entry points known from outside the logs."""
     cdl = bytearray(cdl)
+    seeds = list(seeds) + mode_table(rom)
     total = 0
     while True:
         new = jump_tables(rom, cdl, D.sweep(rom, cdl))
@@ -137,6 +206,11 @@ def _extend(rom, cdl, seeds=()):
             work.append((t, fl, m in ('JSR', 'JSL')))
         if m in BRANCH:
             work.append((pc + length, fl, False))
+        # a call whose return is known only now (found in an earlier pass)
+        if m in ('JSR', 'JSL'):
+            t = targets(pc, m, mode, length, operand)
+            if t and t[0] in ret_ok:
+                work.append((pc + length, fl, False))
     added = 0
     while work:
         start, fl, is_call = work.pop()
