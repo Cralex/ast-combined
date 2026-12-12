@@ -11,6 +11,9 @@
 --   $0000      result count n (2 bytes); $000C "SWP1" marks a finished run
 --   $0010 + 8i entrance or room (low byte), mode ($FF: hung), room ($A0, 2 bytes),
 --              overworld screen ($8A), screen hash (3)
+--   $0008      times the data bank at the dispatcher was not the dispatcher's own bank (2 bytes),
+--              $000A the entrance or room where it first happened (a week 4 routine run by a
+--              low-bank week can leave week 4's bank there, e.g. $80:8451 PHK : PLB)
 --   $1000      reader count m, then 6-byte entries: reader PC (3), bank (1), lowest offset (2)
 local FIRST, LAST, WAIT, LO, HI = __FIRST__, __LAST__, __WAIT__, __LO__, __HI__
 -- ROOMS >= 0: sweep room numbers FIRST..LAST instead of entrances. Each one enters entrance ROOMS
@@ -76,6 +79,7 @@ local frame, vframe, playing, state = 0, 0, 0, nil   -- game frames (main loop),
 local lastmode, inmode = -1, 0
 local ent, since = FIRST, nil
 local results, out = {}, nil
+local dbbad, dbfirst = 0, 0
 
 emu.addEventCallback(function()
   if not started then return end
@@ -98,6 +102,7 @@ local function finish()
     for a = 0, 0x1FFF do out[a] = 0 end
     out[0], out[1] = #results & 0xFF, #results >> 8
     out[0x0C], out[0x0D], out[0x0E], out[0x0F] = 0x53, 0x57, 0x50, 0x31   -- "SWP1": results are complete
+    out[0x08], out[0x09], out[0x0A] = math.min(dbbad, 0xFFFF) & 0xFF, math.min(dbbad, 0xFFFF) >> 8, dbfirst & 0xFF
     for i, r in ipairs(results) do
       local o = 0x10 + (i - 1) * 8
       for k = 1, 8 do out[o + k - 1] = r[k] end
@@ -138,6 +143,10 @@ emu.addMemoryCallback(function()
   if not started then return end
   frame = frame + 1; lasttick = vframe
   if out then return end
+  if state ~= nil and emu.getState()["cpu.dbr"] ~= (DISPATCH >> 16) then
+    if dbbad == 0 then dbfirst = ent end
+    dbbad = dbbad + 1
+  end
   if state == nil then
     local md = emu.read(0x10, wram)
     if (md == 0x03 or md == 0x05) and emu.read(0x11, wram) == 0 then playing = playing + 1 else playing = 0 end

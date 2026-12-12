@@ -265,13 +265,30 @@ after the XL bag, all caused by the overlapping graphics tables.
     as the bank stored by a later `STA $02`).
   - `sweep.py --exit` walks back out of every entrance and records the area, the sprite types
     loaded and a hash of the background tilemaps, to check the full overworld load.
+- **Third round, from play-testing dungeon 1 (2026-12-11):**
+  - *Room backgrounds missing after a room change in week 3 dungeon 1, and staying missing.*
+    Three neutral routines dispatch through `JSR ($xxxx,X)` tables in their own bank
+    ($81:B957, $82:8395, $82:859C), whose targets were never checked. Week 3 called them for
+    every dungeon room change ($02:8ACE and others), so it ran week 4's transition code with week
+    4's room data. One target, reached through $82:859C, calls the sound upload at
+    $80:844D, which ends `PHK : PLB : RTL`: harmless in week 4, where the data bank is always
+    $80, but it left week 3 with data bank $80. From then on every bank-0 table read came
+    from week 4, including the graphics sheet tables (tiles decompressed from week 4's
+    $94/$96). Neutral routines may no longer contain indexed or indirect `JMP`/`JSR`, or
+    calls to the inline jump-table helpers (279 → 276 routines for week 3).
+  - `sweep.lua` now counts frames where the data bank at the mode dispatcher isn't the
+    dispatcher's own bank, and `sweep.py` prints a warning with the first entrance or room.
+  - The black flash at the top of the screen when opening the menu is the original game's:
+    the frames match the original week 3 exactly.
 - **Verification (after the second round):** booted into week 4, the merged image runs in
   lockstep with the original for all 1,700 samples; the only WRAM difference is the pointer
   bank at $D2 ($B0 for $30, the same ROM), and save RAM is identical. In week 3, 138 of 144
   rooms give the original's exact fingerprint; the rest differ by animation or enemy timing,
   because week 3 runs slower from the windows. The exit sweep matches the original at 83 of
   84 entrances (the other is an octorok that despawns at a different moment); entrances
-  $51 and $54-$57 hang in the original week 3 too.
+  $51 and $54-$57 hang in the original week 3 too. After the third round: the same, except 136
+  of 144 rooms match the sweep's fingerprint, and screenshots of the 8 others match the
+  original's.
 
 ## 5. Next steps
 

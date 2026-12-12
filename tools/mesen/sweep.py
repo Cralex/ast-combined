@@ -31,6 +31,9 @@ os.remove(dst); os.remove(script)
 if d[0x0C:0x10] != b'SWP1':
     sys.exit('no results: the run did not finish (raise --timeout or sweep fewer entries)')
 n = d[0] | d[1] << 8
+if d[8] | d[9]:
+    w = f'# WARNING: wrong data bank at the dispatcher {d[8] | d[9] << 8} times, first at ${d[10]:02X} (low byte of the entrance or room)'
+    print(w); print(w, file=sys.stderr)
 print('# entrance mode ' + ('area sprites tilemaps' if a.exit else 'room ow screenhash'))
 for i in range(n):
     r = d[0x10 + i * 8:0x18 + i * 8]

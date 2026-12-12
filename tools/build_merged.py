@@ -559,7 +559,12 @@ def neutral_routines(W4, WN, shared):
         cand[st] = ins
     def ok_static(ins):
         for k, (pc, f, op, m, mode, length, o) in enumerate(ins):
-            if m == '???' or mode == 'bm' or mode in ('absxi', 'absi') and m == 'JMP' and (pc >> 15) not in shared:
+            # indexed and indirect jumps and calls (JMP/JSR (abs,X), JMP (abs)) go through a
+            # table in this bank to routines never checked here, e.g. $81:B957's JSR ($B94B,X)
+            if m == '???' or mode == 'bm' or mode in ('absxi', 'absi') and (pc >> 15) not in shared:
+                return False
+            # the jump-table helpers dispatch through the inline table after the JSL, in this bank
+            if m == 'JSL' and (o | 0x800000) in E.JUMP_TABLES and (pc >> 15) not in shared:
                 return False
             if m in ('PHK', 'PLB', 'PHB'):           # sets its own data bank: reads week 4's
                 return False
