@@ -472,6 +472,20 @@ Checked:
   `[$B7]` load different pointers (room objects and doors from `$9F:8021`/`$81D1`, `$80:D0ED`),
   so renumbering its entries affects nothing else. `[$7C]` (the dictionary) is used only there.
 
+**Implemented (`tools/rooms.py`, run by the builder after the slideshow packing):** week 3
+adds 650 blocks to week 4's dictionary (in `$AA`, which the hook allocator now leaves alone)
+and gets an 11 KB copy of week 4's 16x16 table with 141 more tiles, in the slide area's free
+space. 221 of its 288 layers point at week 4's, and its 67 own layers (33 KB) go to free
+space. Week 3's windows `$2A`-`$2F` are filled with STP. Week 3 has no logged reads in
+`$AA`-`$AF` outside the dictionary and the layers (week 4 neither). At build time, every
+room of both weeks is decoded through the image's own pointers, with the loader's address
+arithmetic, and compared with the original (`rooms.check`). For emulator runs, the room sweep
+takes `--map`, which records a hash of the decoded room map (`$7E:2000`-`$5FFF`) instead of
+the screen.
+
+Week 3 now leaves 12 of its 42 windows unused (`$91`-`$96`, `$AA`-`$AF`). Turning those into
+space for other weeks needs the windows to be packed rather than placed by bank number.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,

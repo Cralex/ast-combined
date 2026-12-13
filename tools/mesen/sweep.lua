@@ -26,6 +26,9 @@ local MIRROR = __MIRROR__
 -- and record the area, the sprite types loaded and the background tilemaps instead of the
 -- screen: a check of the full overworld load that follows a dungeon exit.
 local EXIT = __EXIT__
+-- MAP: record a hash of the decoded room map ($7E:2000-$5FFF, written by the room loader)
+-- instead of the screen: unlike the screen, it doesn't depend on where enemies happen to be.
+local MAP = __MAP__
 -- Where the game's mode dispatcher and the room loader's STA $A0 are: $80:8136 and $82:D00A in
 -- the original weeks; a week running from the low banks of a merged image has them at $00/$02.
 local DISPATCH, ROOMHOOK = __DISPATCH__, __ROOMHOOK__
@@ -176,7 +179,12 @@ emu.addMemoryCallback(function()
     return
   end
   if since >= WAIT then
-    local h = screenhash()
+    local h = 0
+    if MAP then
+      for a = 0x2000, 0x5FFF do h = (h * 31 + emu.read(a, wram)) & 0xFFFFFF end
+    else
+      h = screenhash()
+    end
     results[#results + 1] = { ent, emu.read(0x10, wram), emu.read(0xA0, wram), emu.read(0xA1, wram),
       emu.read(0x8A, wram), h & 0xFF, (h >> 8) & 0xFF, h >> 16 }
     ent = ent + 1; since = nil

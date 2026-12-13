@@ -24,9 +24,11 @@ WEEK = 0x7FFFF9
 class FreeSpace:
     """Runs of unused bytes in week 4's main-game banks (00/FF, never logged as code or data)."""
 
-    def __init__(self, rom, cdl, out, file_offset):
+    def __init__(self, rom, cdl, out, file_offset, reserve=()):
         self.runs = {}                       # LoROM bank -> list of [start pc, end pc)
         for b in range(0x40):
+            if b in reserve:
+                continue
             lo, s = b * 0x8000, None
             for i in range(lo, lo + 0x8000 + 1):
                 free = i < lo + 0x8000 and rom[i] in (0x00, 0xFF) and not cdl[i]

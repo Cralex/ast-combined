@@ -841,7 +841,7 @@ def build(W4, WN, hooked):
         else:
             so = (n - 0x40) * 0x10000
             out[so:so + 0x8000] = scratch[so:so + 0x8000]
-    free = H.FreeSpace(W4.rom, W4.cdl, out, W4.file_offset)
+    free = H.FreeSpace(W4.rom, W4.cdl, out, W4.file_offset, reserve=(0x2A,))   # $AA: room blocks (rooms.py)
     failures, total = {}, 0
     for n in sorted(hooked):
         k, why = hook_bank(n, W4, WN, img4, imgN, out, free)
@@ -909,6 +909,18 @@ def main():
         sh, sd, nb = G.relocate(out, W4, WN, st['store'], SL.cpu)
         print(f'week {a.week}: {sh} graphics sheets shared with week 4, {sd} stored apart '
               f'({nb // 1024} KB); banks $91-$96 freed')
+        # indoor rooms: week N reads week 4's block dictionary (extended) and its own copy of
+        # the 16x16 table, and week 4's room layers wherever they decode the same
+        import rooms as RM
+        r = RM.relocate(out, W4, WN, st['store'], SL.cpu)
+        for W in (W4, WN):
+            bad = RM.check(out, W)
+            if bad:
+                sys.exit(f'rooms: {bad} of week {W.week}\'s room layers decode differently')
+        print(f"week {a.week}: rooms use week 4's dictionary (+{r['blocks']} blocks) and a "
+              f"{r['table_kb']} KB 16x16 table (+{r['tiles']} tiles) at ${r['tab']:06X}; "
+              f"{r['layers'] - r['own']} of {r['layers']} layers shared, {r['own']} own "
+              f"({r['own_kb']} KB); {r['freed']} windows ($AA-$AF) freed")
 
     # header: CPU $00:FFC0 (ExHiROM) and the old LoROM spot in week 4's bank $80
     for base in (0x40FFC0, 0x00FFC0):
