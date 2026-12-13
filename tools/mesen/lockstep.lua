@@ -47,8 +47,11 @@ emu.addEventCallback(function()
   local inp = {}
   -- AST modes: $00 intro/title, $01 file select, $03 play, $0A item menu
   if mod == 0x00 or mod == 0x01 then
+    -- a burst of presses (every other frame for 10 frames): the intro accepts Start only
+    -- after a timing-sensitive point, and with a single press, two ROMs a few cycles apart
+    -- can land on different presses, 40 frames apart, which shifts every later frame
     local p = frame % 40
-    if p == 0 then inp.start = true elseif p == 20 then inp.a = true end
+    if p < 10 and p % 2 == 0 then inp.start = true elseif p >= 20 and p < 30 and p % 2 == 0 then inp.a = true end
   elseif mod == 0x0A then
     if frame % 60 == 0 then inp.start = true end
   else

@@ -525,6 +525,26 @@ def patch(W, out, counts):
             out[o:o + 4] = b'\xea' * 4; note('save checksum store removed')
 
 
+def keep_scratch(W, out, free):
+    """Original bug, all weeks: the broadcast code runs in the NMI handler every frame, lag
+    frames included (JSL $80:F804 at $80:81C5), and the subtitle step writes scratch byte $00
+    (STA $00 at $B8:8074) without saving it. On a lag frame the main code is interrupted, and
+    the dialogue's character drawer ($8E:9E4F-$9EB6) keeps its pass counter in $00: one letter
+    comes out half-drawn or smeared until the box closes. The stub at $80:F804
+    (JML $80:F836) is pointed at a wrapper that saves and restores $00. Both callers run with
+    8-bit A, and $80:F836 returns through PLP : RTL."""
+    o = W.file_offset(D.lorom_pc(0x80F804))
+    if out[o] != 0x5C:
+        print(f'  check: week {W.week} broadcast stub not at $80:F804'); return
+    tgt = bytes(out[o + 1:o + 4])
+    spc = free.alloc(11)
+    w = b'\xa5\x00\x48\x22' + tgt + b'\x68\x85\x00\x6b'   # LDA $00 : PHA : JSL tgt : PLA : STA $00 : RTL
+    wo = free.file_offset(spc)
+    out[wo:wo + len(w)] = w
+    out[o + 1:o + 4] = D.lorom_snes(spc).to_bytes(3, 'little')
+    print(f'week {W.week}: broadcast call keeps $00 (wrapper at ${D.lorom_snes(spc):06X})')
+
+
 def share(W, W4):
     """Main-game banks week W can take from week 4: byte-identical, and every bank their code
     refers to (long operands, block moves) is shared as well. In practice these are data-only
@@ -830,6 +850,8 @@ def build(W4, WN, hooked):
         else:
             total += k
             print(f'  ${n | 0x80:02X}: shared with {k} hooks')
+    for W in (W4, WN):                       # after the hooks, so their stubs stay where they were
+        keep_scratch(W, out, free)
     return out, failures, total
 
 

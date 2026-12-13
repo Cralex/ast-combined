@@ -297,11 +297,34 @@ after the XL bag, all caused by the overlapping graphics tables.
     declare, $70:2000 is $70:0000, so each save overwrote the flags of rooms $01 and $02.
     Nothing reads the checksum; the builder now turns those stores into NOPs (5 per week).
     The user's save was repaired by clearing room $02's chest and key bits (doors kept).
-  - *Garbled text box (the mole's hint, overworld area $3B).* Not reproduced: replayed from
-    the savestate, every page matches the original pixel for pixel. Mashing A tears one
-    frame differently from the original, but VRAM is identical and WRAM differs only in bank
-    bytes, so that is register-write timing, not data. Open; one guess is a broadcast
-    subtitle on screen at the same time (both use the bottom of the screen).
+  - *Garbled text box (the mole's hint; later the princess).* An original bug, in every week.
+    The broadcast code runs in the NMI handler every frame, lag frames included
+    (`JSL $80:F804` at `$80:81C5`). The subtitle step ($B8, from the restoration patch) does
+    `STA $00` at `$B8:8074`, and the NMI handler saves A/X/Y/D/B but not the scratch bytes.
+    On a lag frame the main code is interrupted, and the dialogue's character drawer
+    (`$8E:9E4F`-`$9EB6`) keeps its pass counter in `$00` (set to 1: two passes). A subtitle
+    step there leaves one letter half-drawn (writing 0) or smeared, until the box closes.
+    That's why it was rare, hit different NPCs, and never came back from a savestate.
+    Measured on a new game in the original week 3: 3 of 24 subtitle steps fell on lag
+    frames, all in dialogue (at `$8E:A042`, just before the drawer, so harmless that time).
+    Writing 0 to `$00` mid-letter reproduces the look: "all ·f your". The builder points
+    each week's `$80:F804` stub at a wrapper that saves and restores `$00`
+    (`keep_scratch`). The subtitle DMA also ends with `PHB … PLA` instead of `PLB`, which
+    leaves the data bank at $B8 for the rest of that NMI. That's harmless, because the rest
+    only touches low RAM and registers, which are mirrored there, so it stays as it is.
+  - *Week 3 ending: one-frame flash before the witch.* The user saw it in the original ROM
+    too, so it isn't from the merge. Possible polish later.
+  - *Test harness.* The lockstep used to press Start for one frame every 40 frames. The
+    intro takes Start only after a point that moves with CPU timing, so with the
+    `keep_scratch` wrapper (a few cycles per NMI) the merged build missed one press and ran
+    40 frames behind from then on. A wrapper with two NOPs in place of `STA $00` (1 cycle
+    more) didn't miss it. The lockstep now sends a burst of presses (every other frame for 10
+    frames). Compared against the originals with the same fix, the module streams match, and
+    only 14 of 1,700 samples differ. All 14 are before frame 900: the boot sound upload runs
+    1-2 frames earlier in the merged build (same writes, same order), plus the known
+    bank-byte stretch. The room sweep's last field (a hash) differs between two runs of the
+    *same* ROM (3 of 72 rooms), so single-room differences there are noise; the mode and
+    room fields are what count.
   - *Speed.* Idle-loop passes from a clean boot match the original within one pass (dungeon:
     2,237,140 vs 2,237,142): the originals' busy code already runs in slow banks, so week 3
     needs no move into the fast region to match. Week 4's slideshow already plays from the
