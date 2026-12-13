@@ -194,10 +194,19 @@ end, emu.callbackType.exec, DISPATCH, DISPATCH)
 
 -- Watchdog: an entrance that hangs the game stops the dispatcher. After 600 video frames without
 -- it, record mode $FF for that entrance and recover from the next instruction the CPU runs.
+-- The record shows where the CPU was: the room column holds the PC, the next one its bank, and
+-- the hash column the game mode and submode ($10, $11).
+local skip = 0
 local function onrescue()
+  -- the first instructions after the end of a frame are the NMI handler: skip past them
+  skip = skip + 1
+  if skip < 5000 then return end
+  skip = 0
   emu.removeMemoryCallback(rescue, emu.callbackType.exec, 0x000000, 0xFFFFFF)
   rescue = nil
-  results[#results + 1] = { ent, 0xFF, 0, 0, 0, 0, 0, 0 }
+  local s = emu.getState()
+  local pc = s["cpu.pc"]
+  results[#results + 1] = { ent, 0xFF, pc & 0xFF, pc >> 8, s["cpu.k"], 0, emu.read(0x11, wram), emu.read(0x10, wram) }
   ent = ent + 1; lasttick = vframe
   if ent > LAST then finish() else warp() end
 end

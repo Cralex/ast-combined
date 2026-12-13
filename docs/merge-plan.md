@@ -520,6 +520,51 @@ the next free window, references are rewritten through the same `address()`/`ban
 banks identical across weeks 1-3 are placed once, and hooks dispatch between week 4 and any
 set of low weeks. The slideshow programs (now kept at `$C0+n:7000`) need the same treatment.
 
+## 5j. Several low weeks in one image (2026-12-13)
+
+`build_merged.py --weeks 3,1` places more than one low week. Changes:
+
+- **Windows are allocated.** The first low week keeps bank n in window n (its `$80` in window 0
+  holds the vectors). Later weeks put their own banks in free windows, keeping n and n+1 in
+  consecutive windows wherever the logs show data read at the end of n and the start of n+1
+  (a stream may cross: `$8A-$8B`, `$90-$96`, `$99-$9A`, `$B0-$B1`, `$B2-$B3`). `Week.address`
+  and `Week.bank` map through the window table, so every rewritten reference follows.
+- **Banks moved out by the graphics-sheet and room steps** (`$91-$96`, `$AA-$AF`) get no window.
+- **Banks identical to an earlier low week's** use that week's window, if both weeks' rewritten
+  copies are the same bytes (checked after rewriting; `$A6` differs and stays apart).
+- **Hooks** take every low week that shares the bank: one stub per difference region with a
+  variant for week 4 and for each of those weeks. A failure names the week(s) whose difference
+  caused it; only those lose the bank.
+- **Slideshow programs** of the k-th low week go to `$C0+n`, `$C0+(n^1)` or `$40+(n^1)`
+  (programs are only in odd banks, so they never meet). The packer frees every slide lower half
+  except all the program areas.
+- **Rooms**: one extended dictionary and one 16x16 table for all low weeks.
+- `--boot W` points the vectors at week W's handlers.
+
+`--week 3` alone reproduces the previous image byte for byte. Weeks 3 and 1 together use 63 of
+the 64 windows (week 3: 30 own; week 1: 33 own, 6 shared with week 3, `$A8` hooked).
+Week 1's dispatcher is at `$05:8136`, its room hook at `$13:D00A`. The slideshows of weeks 1,
+3 and 4 pack into 80 slides with 1.2 MB of the slide area free.
+
+Two bugs that identity placement had hidden:
+
+- *Bank tables rewrote bytes that only look like slideshow banks* (`$9F:8383` end markers,
+  `$8C:D1CF`, the middle byte of a RAM pointer `$7E:F418`, `$80:95AA`, an unused entry). For
+  the first low week slideshow bank n maps to itself, so nothing changed; week 1's slideshow
+  goes to `$C0+(n^1)`, which corrupted room `$10`'s data (week 1 hung in 112 unused room slots,
+  found by comparing instruction traces of the alone and combined builds). Table entries now
+  move only if they are main-game banks (`$80-$BF`).
+- *A stream crossing into a bank of another copy.* Week 1's music runs from `$99` (identical
+  to week 4's, so shared) into `$9A` (its own: 35 bytes differ), so the upload read week 4's
+  `$9A`. This was already so in a week-1-only build. Where a stream crosses (all of the last
+  16 bytes of n and the first 16 of n+1 logged as read), both banks now come from the same
+  copy; week 1 keeps its own `$99`.
+
+Verification (weeks 3 and 1 in one image): week 4 lockstep and week 3 rooms/exits as before;
+week 1 rooms 144/144 (map hash). Week 1's exit sweep is weak with this save: the original
+hangs on 32 entrances (in the sound driver's wait), which also slows the merged run.
+Entrance `$02` differs in the sprites after the exit, in a week-1-only build as well: open.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,

@@ -117,13 +117,36 @@ def pack(out, weeks, verbose=True):
                 'prog': fo(P * 0x8000 + 0x7000),
             })
     # free space: every slide bank's lower half except the program areas ($7000-$7FFF of P)
-    ranges = []
+    ranges, progs = [], []
     for name, rom, fo in weeks:
         for P in slide_programs(rom):
             a = fo((P - 1) * 0x8000)
             ranges.append([a, a + 0x8000])
             b = fo(P * 0x8000)
             ranges.append([b, b + 0x7000])
+            progs.append(b + 0x7000)
+    # with several low weeks, one week's program area can fall in another's slide banks
+    # (week_k places them in different lower halves): cut those out, and keep the ranges apart
+    for p in progs:
+        cut = []
+        for a, e in ranges:
+            if a < p + 0x1000 and p < e:
+                if a < p:
+                    cut.append([a, p])
+                if p + 0x1000 < e:
+                    cut.append([p + 0x1000, e])
+            else:
+                cut.append([a, e])
+        ranges = cut
+    merged, seen = [], set()
+    for a, e in ranges:
+        if (a, e) not in seen:
+            seen.add((a, e)); merged.append([a, e])
+    ranges = merged
+    for i, (a, e) in enumerate(ranges):
+        for a2, e2 in ranges[i + 1:]:
+            if a < e2 and a2 < e:
+                raise SystemExit(f'slides: free ranges overlap at {a:06X}')
     for a, e in ranges:
         out[a:e] = bytes(e - a)
     store = Store(ranges)

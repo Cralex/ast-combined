@@ -10,6 +10,8 @@ ap.add_argument('--wait', default='300'); ap.add_argument('--rooms', default='-1
 ap.add_argument('--exit', action='store_true', help='walk back out of each entrance; record area, sprite types, tilemap hash')
 ap.add_argument('--low', action='store_true', help='the week runs from the low banks of a merged image')
 ap.add_argument('--map', action='store_true', help='record a hash of the decoded room map ($7E:2000-$5FFF) instead of the screen')
+ap.add_argument('--dispatch', help='CPU address of the mode dispatcher (default $80:8136, or $00:8136 with --low)')
+ap.add_argument('--roomhook', help='CPU address after the room loader\'s STA $A0 (default $82:D00A, or $02:D00A with --low)')
 ap.add_argument('--mirror', action='store_true', help='trace use of the $00-$3F mirror instead of --banks'); ap.add_argument('--banks', default='A0-BF')
 a = ap.parse_args()
 name = os.path.splitext(os.path.basename(a.rom))[0]
@@ -21,7 +23,7 @@ lo, hi = a.banks.split('-')
 here = os.path.dirname(os.path.abspath(__file__))
 lua = open(os.path.join(here, 'sweep.lua')).read()
 for k, v in (('__FIRST__', a.first), ('__LAST__', a.last), ('__WAIT__', a.wait), ('__ROOMS__', a.rooms), ('__MIRROR__', 'true' if a.mirror else 'false'), ('__EXIT__', 'true' if a.exit else 'false'), ('__MAP__', 'true' if a.map else 'false'),
-             ('__DISPATCH__', '0x008136' if a.low else '0x808136'), ('__ROOMHOOK__', '0x02D00A' if a.low else '0x82D00A'), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
+             ('__DISPATCH__', a.dispatch or ('0x008136' if a.low else '0x808136')), ('__ROOMHOOK__', a.roomhook or ('0x02D00A' if a.low else '0x82D00A')), ('__LO__', '0x' + lo), ('__HI__', '0x' + hi)):
     lua = lua.replace(k, v)
 script = os.path.splitext(os.path.abspath(a.rom))[0] + '.sweep.lua'
 open(script, 'w').write(lua)

@@ -76,11 +76,12 @@ class Week:
         return blocks, tiles
 
 
-def plan(r4, rn):
-    """Combine week N into week 4's tables. Returns (new_blocks, new_tiles, layer_map) where
-    new_blocks/new_tiles are lists of entries appended after week 4's own, and layer_map maps
-    each of week N's layer addresses to ('w4', address) or ('own', [256 block numbers])."""
-    W4, WN = Week(r4), Week(rn)
+def plan(r4, rns):
+    """Combine the low weeks (ROMs rns, in order) into week 4's tables. Returns (nb4, nt4,
+    new_blocks, new_tiles, layer_maps): new_blocks/new_tiles are the entries appended after
+    week 4's own (shared by all low weeks), and layer_maps[i] maps each of week i's layer
+    addresses to ('w4', address) or ('own', [256 block numbers])."""
+    W4 = Week(r4)
     b4, t4 = W4.used()
     nb4 = max(b4) + 1
     nt4 = max(t4) + 1
@@ -97,31 +98,35 @@ def plan(r4, rn):
             tile_num[words] = nt4 + len(new_tiles); new_tiles.append(words)
         return tile_num[words]
 
-    def bnum(n):
-        fin = WN.final_block(n)
-        if fin not in block_num:
-            block_num[fin] = nb4 + len(new_blocks)
-            new_blocks.append(tuple(tnum(w) for w in fin))
-        return block_num[fin]
-
     w4_layers = {}
     for L in W4.layers:
         for a in L:
             w4_layers.setdefault(tuple(tuple(W4.final_block(b)) for b in W4.layer(a)), a)
-    layer_map = {}
-    for L in WN.layers:
-        for a in L:
-            if a in layer_map:
-                continue
-            blocks = WN.layer(a)
-            fin = tuple(WN.final_block(b) for b in blocks)
-            if fin in w4_layers:
-                layer_map[a] = ('w4', w4_layers[fin])
-            else:
-                layer_map[a] = ('own', [bnum(b) for b in blocks])
+    layer_maps = []
+    for rn in rns:
+        WN = Week(rn)
+
+        def bnum(n):
+            fin = WN.final_block(n)
+            if fin not in block_num:
+                block_num[fin] = nb4 + len(new_blocks)
+                new_blocks.append(tuple(tnum(w) for w in fin))
+            return block_num[fin]
+        layer_map = {}
+        for L in WN.layers:
+            for a in L:
+                if a in layer_map:
+                    continue
+                blocks = WN.layer(a)
+                fin = tuple(WN.final_block(b) for b in blocks)
+                if fin in w4_layers:
+                    layer_map[a] = ('w4', w4_layers[fin])
+                else:
+                    layer_map[a] = ('own', [bnum(b) for b in blocks])
+        layer_maps.append(layer_map)
     if nb4 + len(new_blocks) > LIMIT or nt4 + len(new_tiles) > LIMIT:
         raise SystemExit(f'rooms: {nb4 + len(new_blocks)} blocks / {nt4 + len(new_tiles)} tiles exceed {LIMIT}')
-    return nb4, nt4, new_blocks, new_tiles, layer_map
+    return nb4, nt4, new_blocks, new_tiles, layer_maps
 
 
 def check_reads(rom, cdl):
@@ -140,10 +145,10 @@ def check_reads(rom, cdl):
     return [i for i in range(lo, hi) if cdl[i] and i not in ok]
 
 
-def relocate(out, W4, WN, store, cpu):
-    """Apply plan() to the image. W4/WN are build_merged.Week objects (rom, file_offset);
-    store/cpu come from slides.py. Returns a stats dict."""
-    nb4, nt4, new_blocks, new_tiles, layer_map = plan(W4.rom, WN.rom)
+def relocate(out, W4, lows, store, cpu):
+    """Apply plan() to the image. W4 and each of lows are build_merged.Week objects (rom,
+    file_offset); store/cpu come from slides.py. Returns a stats dict per low week."""
+    nb4, nt4, new_blocks, new_tiles, layer_maps = plan(W4.rom, [W.rom for W in lows])
     # 1. new blocks after week 4's own dictionary, in week 4's $AA
     o = W4.file_offset(D.lorom_pc(DICT) + 8 * nb4)
     body = b''.join(b''.join(t.to_bytes(2, 'little') for t in blk) for blk in new_blocks)
@@ -151,7 +156,7 @@ def relocate(out, W4, WN, store, cpu):
     if o + len(body) > end or any(out[o:o + len(body)]):
         raise SystemExit('rooms: week 4\'s $AA has no room for the new blocks')
     out[o:o + len(body)] = body
-    # 2. week N's 16x16 table: week 4's entries, then the new ones
+    # 2. the low weeks' 16x16 table: week 4's entries, then the new ones
     p4 = D.lorom_pc(TILES)
     table = bytes(W4.rom[p4:p4 + 8 * nt4]) + b''.join(b''.join(w.to_bytes(2, 'little') for w in t) for t in new_tiles)
     fo = store.alloc(len(table))
@@ -159,39 +164,41 @@ def relocate(out, W4, WN, store, cpu):
         raise SystemExit('rooms: no free space for the 16x16 table')
     out[fo:fo + len(table)] = table
     tab = cpu(fo)
-    # 3. week N's own layers, and its room tables
-    placed, own_bytes = {}, 0
-    for a, (kind, v) in layer_map.items():
-        if kind == 'w4':
-            placed[a] = v | 0x800000
-        else:
-            data = b''.join(n.to_bytes(2, 'little') for n in v)
-            f = store.alloc(len(data))
-            if f is None:
-                raise SystemExit('rooms: no free space for a room layer')
-            out[f:f + len(data)] = data
-            placed[a] = cpu(f); own_bytes += len(data)
-    WNr = Week(WN.rom)
-    for t, L in zip(LAYER_TABLES, WNr.layers):
-        for r, a in enumerate(L):
-            q = WN.file_offset(D.lorom_pc(t) + 3 * r)
-            if q is None:
-                raise SystemExit('rooms: week N\'s room table is in a shared bank')
-            out[q:q + 3] = placed[a].to_bytes(3, 'little')
-    # 4. week N's loader: week 4's dictionary, its own 16x16 table
-    q = WN.file_offset(D.lorom_pc(DICT_SET))
-    out[q + 1] = DICT >> 16
-    q = WN.file_offset(D.lorom_pc(TILES_SET))
-    out[q + 1:q + 3] = (tab & 0xFFFF).to_bytes(2, 'little')
-    out[q + 6:q + 8] = bytes([tab >> 16, 0])
-    # 5. week N's $AA-$AF are no longer read
-    freed = 0
-    for b in range(0x2A, 0x30):
-        q = WN.file_offset(b * 0x8000)
-        if q is not None:
-            out[q:q + 0x8000] = b'\xdb' * 0x8000; freed += 1
-    return dict(blocks=len(new_blocks), tiles=len(new_tiles), own=sum(1 for k, _ in layer_map.values() if k == 'own'),
-                layers=len(layer_map), own_kb=own_bytes // 1024, table_kb=len(table) // 1024, freed=freed, tab=tab)
+    stats = []
+    placed_data = {}
+    for WN, layer_map in zip(lows, layer_maps):
+        # 3. the week's own layers (an identical layer of an earlier low week is reused), and
+        #    its room tables
+        placed, own_bytes = {}, 0
+        for a, (kind, v) in layer_map.items():
+            if kind == 'w4':
+                placed[a] = v | 0x800000
+            else:
+                data = b''.join(n.to_bytes(2, 'little') for n in v)
+                if data not in placed_data:
+                    f = store.alloc(len(data))
+                    if f is None:
+                        raise SystemExit('rooms: no free space for a room layer')
+                    out[f:f + len(data)] = data
+                    placed_data[data] = cpu(f); own_bytes += len(data)
+                placed[a] = placed_data[data]
+        WNr = Week(WN.rom)
+        for t, L in zip(LAYER_TABLES, WNr.layers):
+            for r, a in enumerate(L):
+                q = WN.file_offset(D.lorom_pc(t) + 3 * r)
+                if q is None:
+                    raise SystemExit(f'rooms: week {WN.week}\'s room table is in a shared bank')
+                out[q:q + 3] = placed[a].to_bytes(3, 'little')
+        # 4. the week's loader: week 4's dictionary, the low weeks' 16x16 table
+        q = WN.file_offset(D.lorom_pc(DICT_SET))
+        out[q + 1] = DICT >> 16
+        q = WN.file_offset(D.lorom_pc(TILES_SET))
+        out[q + 1:q + 3] = (tab & 0xFFFF).to_bytes(2, 'little')
+        out[q + 6:q + 8] = bytes([tab >> 16, 0])
+        stats.append(dict(blocks=len(new_blocks), tiles=len(new_tiles),
+                          own=sum(1 for k, _ in layer_map.values() if k == 'own'), layers=len(layer_map),
+                          own_kb=own_bytes // 1024, table_kb=len(table) // 1024, tab=tab))
+    return stats
 
 
 def image_offset(a):
