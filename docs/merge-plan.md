@@ -582,6 +582,14 @@ week 1 rooms 144/144 (map hash). Week 1's exit sweep is weak with this save: the
 hangs on 32 entrances (in the sound driver's wait), which also slows the merged run.
 Entrance `$02` differs in the sprites after the exit, in a week-1-only build as well: open.
 
+**Play-test (2026-12-13):** week 1 played through completely in the weeks 3+1 image
+(`651d526`), with no problems found. Questions raised along the way, all original behaviour:
+only one of the fire statues in two dungeon 1 rooms shoots (each room's sprite list has one
+`$C5`; all 144 rooms load the same sprite types as the original, `sweep.py --sprites`); the
+chest table (`$9F:8BBE`, 56 entries, read at `$81:DF90`) is identical and holds no small keys;
+brief music "hiccups" match sound effects taking a voice (the fire statue's shot every 128
+frames; a `$0C` sent by the broadcast code in a house), with no lag frames.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
