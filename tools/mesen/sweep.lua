@@ -29,6 +29,9 @@ local EXIT = __EXIT__
 -- MAP: record a hash of the decoded room map ($7E:2000-$5FFF, written by the room loader)
 -- instead of the screen: unlike the screen, it doesn't depend on where enemies happen to be.
 local MAP = __MAP__
+-- SPRITES: record a hash of the sorted sprite types loaded ($0E20,X where $0DD0,X ~= 0) and, in
+-- the overworld column, how many there are.
+local SPRITES = __SPRITES__
 -- PRESS: hold a button for 4 game frames, a given number of frames after each warp
 -- (e.g. "x:150" opens the map once the room has loaded); empty for none.
 local PRESS_BTN, PRESS_AT = ("__PRESS__"):match("(%a+):(%d+)")
@@ -184,14 +187,22 @@ emu.addMemoryCallback(function()
     return
   end
   if since >= WAIT then
-    local h = 0
-    if MAP then
+    local h, ow = 0, emu.read(0x8A, wram)
+    if SPRITES then
+      local types = {}
+      for x = 0, 15 do
+        if emu.read(0x0DD0 + x, wram) ~= 0 then types[#types + 1] = emu.read(0x0E20 + x, wram) end
+      end
+      table.sort(types)
+      for _, t in ipairs(types) do h = (h * 31 + t + 1) & 0xFFFFFF end
+      ow = #types
+    elseif MAP then
       for a = 0x2000, 0x5FFF do h = (h * 31 + emu.read(a, wram)) & 0xFFFFFF end
     else
       h = screenhash()
     end
     results[#results + 1] = { ent, emu.read(0x10, wram), emu.read(0xA0, wram), emu.read(0xA1, wram),
-      emu.read(0x8A, wram), h & 0xFF, (h >> 8) & 0xFF, h >> 16 }
+      ow, h & 0xFF, (h >> 8) & 0xFF, h >> 16 }
     ent = ent + 1; since = nil
     if ent > LAST then finish() end
   end
