@@ -486,11 +486,22 @@ def patch(W, out, counts):
     # inline 3-byte tables after JSL $80:881C hold full addresses: their banks move with the
     # week (week 3's $0A:A12D table sent the map and menu code into week 4's $8A)
     starts = {pc for pc, *_ in ins}
+    operand_at = set()                  # ROM offsets that instructions address in their own bank
+    for pc, f, op, m, mode, length, o in ins:
+        if o is not None and mode in ('abs', 'absx', 'absy', 'absxi', 'absi') and o >= 0x8000:
+            operand_at.add((pc & ~0x7FFF) | (o & 0x7FFF))
     for pc, f, op, m, mode, length, operand in ins:
         if m != 'JSL' or mode != 'long' or (operand | 0x800000) != 0x80881C:
             continue
         pos, bank = [], pc >> 15
         E._table(W.rom, W.cdl, pc + length, (bank + 1) * 0x8000, 3, 0, bank, starts, D.MF | D.XF, pos)
+        # the table ends where other data begins: an address some instruction reads (week 1's
+        # $8A:A12F table is followed by the jump table that JMP ($A14A,X) uses, whose first bytes
+        # 5C A1 17 looked like one more entry, $17:A15C)
+        for i, q in enumerate(pos):
+            if any(x in operand_at for x in range(q, q + 3)):
+                pos = pos[:i]
+                break
         for q in pos:
             v = int.from_bytes(W.rom[q:q + 3], 'little')
             a = W.address(v)

@@ -29,6 +29,10 @@ local EXIT = __EXIT__
 -- MAP: record a hash of the decoded room map ($7E:2000-$5FFF, written by the room loader)
 -- instead of the screen: unlike the screen, it doesn't depend on where enemies happen to be.
 local MAP = __MAP__
+-- PRESS: hold a button for 4 game frames, a given number of frames after each warp
+-- (e.g. "x:150" opens the map once the room has loaded); empty for none.
+local PRESS_BTN, PRESS_AT = ("__PRESS__"):match("(%a+):(%d+)")
+PRESS_AT = tonumber(PRESS_AT)
 -- Where the game's mode dispatcher and the room loader's STA $A0 are: $80:8136 and $82:D00A in
 -- the original weeks; a week running from the low banks of a merged image has them at $00/$02.
 local DISPATCH, ROOMHOOK = __DISPATCH__, __ROOMHOOK__
@@ -92,6 +96,7 @@ emu.addEventCallback(function()
   -- Start on the title, then A once the file select has settled.
   if mod ~= lastmode then lastmode, inmode = mod, 0 else inmode = inmode + 1 end
   if EXIT and since ~= nil and mod == 0x03 then inp.down = true end
+  if PRESS_BTN and since ~= nil and since >= PRESS_AT and since < PRESS_AT + 4 then inp[PRESS_BTN] = true end
   if state == nil then
     if mod == 0x00 and inmode % 60 == 30 then inp.start = true end
     if mod == 0x01 and inmode % 120 == 90 then inp.a = true end

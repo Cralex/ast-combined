@@ -560,6 +560,23 @@ Two bugs that identity placement had hidden:
   16 bytes of n and the first 16 of n+1 logged as read), both banks now come from the same
   copy; week 1 keeps its own `$99`.
 
+- *An inline table read one entry too far.* The table after `JSL $80:881C` at `$8A:A12B`
+  (week 1) has 9 entries; the walker took the first bytes of the jump table that follows
+  (`JMP ($A14A,X)`: `5C A1 17`) for a 10th, `$17:A15C`, and moved its "bank" `$17` to week
+  1's `$97` window. Opening the dungeon map then took the wrong menu routine, left the stack a
+  byte off, and returned into data (the user's black screen). A table now ends where any
+  instruction's operand points. Found by comparing stack pointers in instruction traces of
+  the week-1-alone and combined builds.
+
+All three hid behind identity placement. To look for more, every byte with an original value
+`$01-$3F` that week 1's combined build rewrites was listed and sorted (about 500): save RAM
+addresses, `JSL $20xxxx` (low mirror of `$A0`), `$21`/`$30` data banks, the room and graphics
+sheet tables, the save RAM pointer table. Nothing else wrong.
+
+The sweep's `--press BUTTON:FRAME` presses a button after each warp; `--press x:150` opens the
+map in every entrance. With the user's save, week 1's entrances `$00-$57` give the same result
+as the original (4 rooms differ in the screen hash, but so do two runs of the original).
+
 Verification (weeks 3 and 1 in one image): week 4 lockstep and week 3 rooms/exits as before;
 week 1 rooms 144/144 (map hash). Week 1's exit sweep is weak with this save: the original
 hangs on 32 entrances (in the sound driver's wait), which also slows the merged run.
