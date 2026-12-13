@@ -486,6 +486,40 @@ the screen.
 Week 3 now leaves 12 of its 42 windows unused (`$91`-`$96`, `$AA`-`$AF`). Turning those into
 space for other weeks needs the windows to be packed rather than placed by bank number.
 
+## 5i. Fitting weeks 1-3: where the windows go (analysis, 2026-12-13)
+
+After the graphics sheets and rooms, week 3 still uses 30 windows. Of those, 7 hold mostly
+data (`$83`, `$84`, `$8F`, `$B3`, `$BC`, `$B8`, `$97`: under 1 KB of logged code each, 2.5-28 KB
+of differing data), `$9F` (and `$87`/`$8A` in weeks 1-2) hold code that really differs, and the
+rest are close to week 4.
+
+Weeks 1 and 2 are nearly the same program: where both differ heavily from week 4, they
+differ little from each other (`$87` overworld code: 23,915 bytes from week 4 in both, 9
+between them; `$8A`: 22,067 vs 390; `$80`: 333 vs 17). Banks `$A3`, `$A6`, `$B4`-`$B7` and the
+text bank `$BC` are identical in weeks 1-3 and differ from week 4.
+
+Upper bound with the current kinds of sharing, plus sharing among weeks 1-3 (identical banks
+stored once, banks within 600 bytes of a placed one hooked): week 3 15 windows, week 1 19,
+week 2 13; 47 in all, of 64. Today's hook builder gets week 3 to 30, not 15, so the gap is
+the hooks that fail. Reasons for week 3:
+
+- *Data differs* (`$81`, `$86`, `$8A`, `$8D`, `$8E`, `$A3`, `$A5`). The differing data is small:
+  `$81:9B94` (1 byte), `$86:AD09` (2), `$8D:F015` (7, looks like fill), `$A3:83A0` (16),
+  `$A5:FBA5` (25), `$8E:8000`-`82xx` (the graphics sheet table, which `gfxsheets.py` rewrites
+  anyway), and `$8A:91FF`-`93xx` (176 bytes, 26 runs `$20` apart: overworld map data where
+  week 4's map has extra features; this is overworld option 2). Only the `$A5` and `$8A` runs
+  are logged as read; the others have no direct reader (`abs`/`long` operand) in either
+  week, so they are read through pointers or not at all. Each needs a look; the general fix
+  is a *data hook*: the readers' hook variants read week N's copy, stored in free space in the
+  same bank so the addressing mode stays the same.
+- *No safe hook range* (`$9C`, `$A4`, `$A6`): a difference next to a branch target.
+
+**Layout:** the builder puts week N's bank n in window n. With three low weeks each needs its
+own windows, so the next builder step is a window allocator: each distinct low-week bank gets
+the next free window, references are rewritten through the same `address()`/`bank()` mapping,
+banks identical across weeks 1-3 are placed once, and hooks dispatch between week 4 and any
+set of low weeks. The slideshow programs (now kept at `$C0+n:7000`) need the same treatment.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
