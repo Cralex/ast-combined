@@ -636,7 +636,7 @@ Verification (`ast_merged_w312*.sfc`): week 4 lockstep identical. Rooms 144/144 
 3, 1 and 2 (map hash). Exit sweeps: week 2 67 of 68 identical (`$41-$58` hang in the original
 with this save too); week 1 as before (`$02` open, the original hangs on 24); week 3 80 of
 84. The exit differences at `$04` (weeks 2, 3) and `$0B` (week 3) are timing: the merged
-images reach play 80-200 frames later (low weeks run from slow ROM), the broadcast clock runs
+images reach play 80-200 frames later (not from ROM speed: see 5l), the broadcast clock runs
 on, and the exit screen's sprites follow it. The original agrees with itself, the previous
 build and this one each give other sprites there, and the save data loaded is identical
 (except `$7E:F415`, a timer).
@@ -644,6 +644,35 @@ build and this one each give other sprites there, and the save data loaded is id
 Next: week switching at run time (one boot for all weeks), then the remaining hook blockers
 (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data, the `$8E` sheet table) to free
 windows for the Master Quest rooms and other additions.
+
+## 5l. Week 2 play test: slowdown and the ocarina (2026-12-14)
+
+- **Slowdown in the week 2 boss room** (room `$12`, many sprites, worse with bombs). The
+  original lags there too. Measured from the tester's savestate, moved over to the original week 2 (load at the
+  main loop, set K and DBR to `$80`), CPU time from the mode dispatcher to the main loop's
+  wait at `$808A`: the merged build used 6.5% more master clocks per frame (24.8% lag frames
+  over 600 frames, original 18.5%).
+  - **Not ROM speed.** AST never sets FastROM (`$420D` stays 0), so all banks run at 2.68 MHz
+    in the originals too, and where a low week's code sits in the image costs nothing.
+  - **Hook stubs.** About half was the sine table read 16 times a frame by the boss's
+    orbiting fireballs (`$9E:898B`/`$899E`, `LDA $84xxxx,X`). The table sits at a different
+    offset of `$84` in each week, so the builder hooked both reads. The tables are identical.
+    New builder rule (`same_table` in `hook_bank`): a logged long-addressed read that differs
+    only in its operand needs no hook if every week's table holds the same bytes over all an
+    8-bit index can reach, or for a 16-bit index 512 bytes and all that any week logged.
+    Logged extents alone aren't safe: `$8A:B9BD,X` matches for only `$43` bytes. The rule removes the hooks at about 40 read sites, mostly in
+    `$85-$88`, `$9D` and `$9E`.
+  - **After the change:** 3.4% more clocks than the original, 21.3% lag frames. The rest is
+    about 15 stub calls a frame, about 330 master clocks each: shared code calling week 2's own
+    copies of routines. Removing it would take week 2's own copies of the sprite banks
+    (windows we don't have).
+  - Verification as in 5k: week 4 lockstep identical, rooms 144/144 for weeks 1-3, exits
+    differ only where the original hangs, and the `$04` timing difference.
+- **Ocarina or flute.** All four weeks call the item OCARINA: in the item menu (tilemap text at
+  `$0A:DEDA` in weeks 1-2, `$0A:DED8` in weeks 3-4) and in three dialogue lines (the bird). One line in every
+  week's text says "flute": "It seems that playing the flute puts them in a trance. Let's
+  play softly for them." (week 1-3 file `0x1E5B23`). Who says it is not yet known; it may be
+  a line left over from the original game, unused in AST. Decide with the translation work.
 
 ## 5. Next steps
 

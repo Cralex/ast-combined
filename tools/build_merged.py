@@ -808,6 +808,7 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
         return None
 
     imgs_all = [img for _, _, img in weeks]
+    tables = []
 
     def noise(p):
         """A difference in empty fill that no week reads: the 8 bytes on each side of p
@@ -837,11 +838,61 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
                 return j
         return None
 
+    READS = ('LDA', 'LDX', 'LDY', 'CMP', 'CPX', 'CPY', 'ADC', 'SBC', 'AND', 'ORA', 'EOR', 'BIT')
+
+    def same_table(p):
+        """(start, length) of a logged long-addressed read whose operand holds p, if the weeks
+        differ only in where the table sits and every week's table holds the same bytes, so
+        the base week's instruction serves all of them without a hook. Example: the sine table
+        read 16 times a frame by the week 2 boss's orbiting fireballs ($9E:898B, LDA $84xxxx,X)
+        sits at a different offset of $84 in each week. An unindexed read compares the bytes
+        read. An indexed one compares all an 8-bit X can reach; with a 16-bit X, 512 bytes or
+        the longest run any week logged as data from the table's start, whichever is longer.
+        (The logs alone aren't enough: a table read at a few logged indices can differ past
+        them, e.g. $8A:B9BD matches for only $43 bytes.)"""
+        k = bisect.bisect_right(both, p) - 1
+        if k < 0:
+            return None
+        j = both[k]
+        xs = [starts[w].get(j) for w, _, _ in weeks]
+        if any(x is None or x[3] not in READS or x[4] not in ('long', 'longx') for x in xs):
+            return None
+        if len({img[j] for img in imgs_all}) != 1 or not j < p < j + xs[0][5]:
+            return None
+        targets = []
+        for (w, W, _), x in zip(weeks, xs):
+            t = int.from_bytes(W.rom[j + 1:j + 4], 'little')
+            if (t & 0xFFFF) < 0x8000 or (t >> 16) & 0x7F in range(0x70, 0x80) or (t >> 16) & 0x7F >= 0x40:
+                return None
+            targets.append((W, D.lorom_pc(t)))
+        size = 1 if xs[0][3] in ('LDX', 'LDY', 'CPX', 'CPY') and xs[0][1] & D.XF or xs[0][1] & D.MF else 2
+        if xs[0][4] == 'long':
+            span = size
+        elif all(x[1] & D.XF for x in xs):
+            span = 0xFF + size                # every 8-bit index
+        else:
+            span = 0x1FF + size               # a 16-bit index: at least 512 bytes, and all that is logged
+            for W, q in targets:
+                r = 0
+                while q + r < len(W.cdl) and W.cdl[q + r] & D.DATA:
+                    r += 1
+                span = max(span, r)
+        ref = targets[0][0].rom[targets[0][1]:targets[0][1] + span]
+        if any(W.rom[q:q + span] != ref for W, q in targets[1:]):
+            return None
+        return j, xs[0][5]
+
     regions, i = [], 0
     while i < len(diff):
         p = diff[i]
         if not anyflags[p - lo] & D.CODE and noise(p):
             i += 1
+            continue
+        t = same_table(p) if anyflags[p - lo] & D.CODE else None
+        if t is not None:
+            tables.append(cpu(t[0]))
+            while i < len(diff) and diff[i] < t[0] + t[1]:
+                i += 1
             continue
         j = None if anyflags[p - lo] & D.CODE else unlogged_call(p)
         if j is not None:
@@ -912,6 +963,8 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
         out[o:o + 4] = b'\x5c' + stub_snes.to_bytes(3, 'little')
         out[o + 4:o + (b - a)] = b'\xea' * (b - a - 4)
         hooks += 1
+    if tables:
+        print(f'  bank ${n:02X}: same table, no hook: ' + ' '.join(f'{a:06X}' for a in tables))
     return hooks, None, set()
 
 
