@@ -122,7 +122,10 @@ class Week:
                 return 0x400000 + bank * 0x10000 + 0x8000 + off
             if bank not in self.windows:
                 return None                      # week 4's or another low week's copy serves it
-            return 0x400000 + self.windows[bank] * 0x10000 + 0x8000 + off
+            w = self.windows[bank]
+            if w >= 0x80:                        # overlaid into one of week 4's banks
+                return (w & 0x3F) * 0x10000 + 0x8000 + off
+            return 0x400000 + w * 0x10000 + 0x8000 + off
         t = self.slide_bank(bank - 0x40)
         return (0 if t >= 0xC0 else 0x400000) + (t & 0x3F) * 0x10000 + off
 
@@ -716,14 +719,18 @@ def lorom_view(buf, W):
     return img
 
 
-def hook_bank(n, W4, lows, img4, imgs, out, free):
-    """Hook every difference between week 4's rewritten copy of LoROM bank n and those of the
-    low weeks in lows (imgs: week -> rewritten LoROM image) into week 4's copy in out: one stub
-    per difference region, with a variant for week 4 and for each of those weeks.
+def hook_bank(n, BW, lows, imgb, imgs, out, free):
+    """Hook every difference between the base week BW's rewritten copy of LoROM bank n (imgb)
+    and those of the low weeks in lows (imgs: week -> rewritten LoROM image) into BW's copy in
+    out: one stub per difference region, with a variant for BW (the stub's default) and for
+    each of those weeks. BW is week 4 (its copy at $80+n) or a low week that owns bank n (its
+    window); for a low base, stubs that must stay in the bank come from BW.free.
     Returns (hooks, reason, weeks): reason is None on success, else weeks are the low weeks
     whose differences caused the failure (drop them from this bank and try again)."""
     lo, hi = n * 0x8000, (n + 1) * 0x8000
-    weeks = [(4, W4, img4)] + [(W.week, W, imgs[W.week]) for W in lows]
+    img4 = imgb
+    cpu = (lambda q: BW.address(D.lorom_snes(q))) if BW.low else D.lorom_snes
+    weeks = [(BW.week, BW, imgb)] + [(W.week, W, imgs[W.week]) for W in lows]
     differs = {W.week: {i for i in range(lo, hi) if img4[i] != imgs[W.week][i]} for W in lows}
     diff = sorted(set().union(*differs.values()))
 
@@ -800,9 +807,53 @@ def hook_bank(n, W4, lows, img4, imgs, out, free):
                 return a, b
         return None
 
+    imgs_all = [img for _, _, img in weeks]
+
+    def noise(p):
+        """A difference in empty fill that no week reads: the 8 bytes on each side of p
+        unlogged in all weeks, and of the unlogged bytes among the 64 around p at least 48
+        (three quarters) $00, or $FF, in every copy. The BS dumps carry sparse bit flips in such
+        fill (e.g. $88:F860: 08/02 in week 1, 10/04/01 in week 4), often right after a
+        routine's last instruction. The shared copy keeps week 4's bytes."""
+        if any(anyflags[q - lo] for q in range(max(lo, p - 8), min(hi, p + 9))):
+            return False
+        qs = [q for q in range(max(lo, p - 32), min(hi, p + 32)) if not anyflags[q - lo]]
+        if len(qs) < 32:
+            return False
+        return all(max(sum(img[q] == 0 for q in qs), sum(img[q] == 0xFF for q in qs)) >= len(qs) * 3 // 4
+                   for img in imgs_all)
+
+    def unlogged_call(p):
+        """Start of an unlogged JSL/JML whose operand holds p, if it is the same instruction in
+        every week except for its target (calls into code whose layout differs between weeks).
+        Such an instruction is exactly the 4 bytes a hook needs."""
+        for j in range(p - 3, p):
+            if j < lo or j + 4 > hi:
+                continue
+            if any(anyflags[q - lo] for q in range(j, j + 4)):
+                continue
+            ops = {img[j] for img in imgs_all}
+            if len(ops) == 1 and ops.pop() in (0x22, 0x5C):
+                return j
+        return None
+
     regions, i = [], 0
     while i < len(diff):
         p = diff[i]
+        if not anyflags[p - lo] & D.CODE and noise(p):
+            i += 1
+            continue
+        j = None if anyflags[p - lo] & D.CODE else unlogged_call(p)
+        if j is not None:
+            for w, W, img in weeks:
+                op, m, mode, length, operand = D.decode(img, j, 0)
+                starts[w][j] = (j, D.CODE, op, m, mode, length, operand)
+            while i < len(diff) and diff[i] < j + 4:
+                i += 1
+            if regions and regions[-1][1] > j:
+                return 0, f'overlapping hooks at {D.lorom_snes(j):06X}', who(p)
+            regions.append([j, j + 4])
+            continue
         if not anyflags[p - lo] & D.CODE:
             # Data, or bytes no playthrough logged. DMA transfers (graphics) don't show in the
             # logs as reads, so unlogged differences count as data too: sprite graphics in $98
@@ -827,31 +878,37 @@ def hook_bank(n, W4, lows, img4, imgs, out, free):
                 if x is None and code and code[-1][2] in UNCOND:
                     break                     # filler after an unconditional jump: never runs
                 if x is None:
-                    return 0, f'week {wk}: no instruction at {D.lorom_snes(q):06X}', ({wk} if wk != 4 else who(a))
+                    return 0, f'week {wk}: no instruction at {D.lorom_snes(q):06X}', ({wk} if wk != BW.week else who(a))
                 op, m, mode, length, operand = x[2], x[3], x[4], x[5], x[6]
-                code.append((D.lorom_snes(q), bytes(img[q:q + length]), m, mode, length, operand))
+                code.append((cpu(q), bytes(img[q:q + length]), m, mode, length, operand))
                 q += length
             variants[wk] = code
         same_bank = any(m in ('JSR', 'JMP') and mode in ('abs', 'absxi', 'absi') for c in variants.values() for _, _, m, mode, _, _ in c)
         size = 40 + sum(len(r) + 4 for c in variants.values() for _, r, *_ in c)
-        spc = free.alloc(size, n if same_bank else None)
-        if spc is None:
-            spc = free.alloc(size, n)
+        if BW.low and same_bank:
+            fs = BW.free
+            spc = fs.alloc(size, n)
+            stub_snes = None if spc is None else BW.address(D.lorom_snes(spc))
+        else:
+            fs = free
+            spc = free.alloc(size, None if BW.low else (n if same_bank else None))
+            if spc is None and not BW.low:
+                spc = free.alloc(size, n)
+            stub_snes = None if spc is None else D.lorom_snes(spc)
         if spc is None:
             return 0, f'no free space for hook at {D.lorom_snes(a):06X}', {W.week for W in lows}
-        stub_snes = D.lorom_snes(spc)
         rel = {}
         for wk, code in variants.items():
             r = H.relocate(code, code[0][0], stub_snes)
             if r is None:
-                return 0, f'week {wk}: instructions at {D.lorom_snes(a):06X} cannot move', ({wk} if wk != 4 else who(a))
+                return 0, f'week {wk}: instructions at {D.lorom_snes(a):06X} cannot move', ({wk} if wk != BW.week else who(a))
             rel[wk] = r
-        stub = H.stub_bytes(rel, D.lorom_snes(b), stub_snes)
+        stub = H.stub_bytes(rel, cpu(b), stub_snes, default=BW.week)
         if stub is None or len(stub) > size:
             return 0, f'stub too large at {D.lorom_snes(a):06X}', {W.week for W in lows}
-        so = W4.file_offset(spc)
+        so = fs.file_offset(spc)
         out[so:so + len(stub)] = stub
-        o = W4.file_offset(a)
+        o = BW.file_offset(a)
         out[o:o + 4] = b'\x5c' + stub_snes.to_bytes(3, 'little')
         out[o + 4:o + (b - a)] = b'\xea' * (b - a - 4)
         hooks += 1
@@ -871,15 +928,55 @@ def joined(W, n):
         all(W.cdl[q] & D.DATA for q in range(nxt, nxt + 0x10))
 
 
-def allocate(lows):
-    """Windows for the low weeks' own banks. The first low week keeps bank n in window n (its
-    $80 in window 0 holds the vectors); each later week places every run of consecutive own
-    banks in a run of free consecutive windows, so code that walks from one bank into the next
-    still finds the right bank. Banks identical to an earlier low week's own copy (W.alias_cand)
-    use that copy. Returns the number of windows used."""
-    used = set()
+FREE_TAIL, FREE_RUN, MARGIN = 512, 0x1000, 16   # overlays: free runs at a bank's end / inside it; margin
+_used = {}
+
+
+def used_mask(W, n):
+    """Bytes of LoROM bank n that week W may use (1) or that are free for another bank (0).
+    Free: unlogged runs of $00 (or $FF) at least FREE_TAIL long that reach the end of the bank,
+    or at least FREE_RUN (4 KB) long anywhere, each shrunk by MARGIN at its ends. Shorter runs
+    inside the bank stay used: they can be data that only DMA reads (DMA isn't logged), such as
+    blank tiles."""
+    key = (W.week, n)
+    if key not in _used:
+        lo, r, c = n * 0x8000, W.rom, W.cdl
+        u = bytearray(b'\x01' * 0x8000)
+        i = 0
+        while i < 0x8000:
+            v = r[lo + i]
+            if c[lo + i] or v not in (0, 0xFF):
+                i += 1
+                continue
+            j = i
+            while j < 0x8000 and r[lo + j] == v and not c[lo + j]:
+                j += 1
+            if j - i >= FREE_RUN or (j == 0x8000 and j - i >= FREE_TAIL):
+                a, b = (i + MARGIN if i else 0), (j if j == 0x8000 else j - MARGIN)
+                u[a:b] = b'\x00' * (b - a)
+            i = j
+        _used[key] = bytes(u)
+    return _used[key]
+
+
+def allocate(W4, lows):
+    """Place the low weeks' own banks. A physical bank (a window $00-$3F, or one of week 4's
+    banks $80-$BF) can hold several banks whose used bytes (used_mask) don't meet: each keeps
+    its own addresses, so only its bank number changes. Week 4's banks come first (their
+    unused space is large and they run fast); week 4's $AA is reserved (rooms.py extends the
+    room dictionary in it). The first low week's $80 goes to window 0 (the vectors). Runs of
+    banks that a data stream crosses go to consecutive physical banks. Banks identical to an
+    earlier low week's own copy (W.alias_cand) use that copy, and banks close to one
+    (W.lowhook_cand) use it with hooks. Sets W.windows (bank -> physical CPU bank) and
+    W.occ (physical bank -> occupancy), returns the number of windows used."""
+    occ = {0x80 | m: bytearray(used_mask(W4, m)) for m in range(0x40)}
+    for m in list(range(0x11, 0x17)) + list(range(0x2A, 0x30)):
+        occ[0x80 | m] = bytearray(b'\x01' * 0x8000)   # week 4's graphics sheets and rooms: other weeks use them
+    first = {}                                 # window -> (week, bank) copied whole
+    empty = {}                                 # fill byte -> physical bank serving empty banks
+    slots = [0x80 | m for m in range(0x40)] + list(range(0x01, 0x80 if os.environ.get('OVERFLOW') else 0x40))
     for k, W in enumerate(lows):
-        W.windows, W.alias = {}, {}
+        W.windows, W.alias, W.lowhooked = {}, {}, {}
         own = []
         for n in range(0x40):
             if n in W.shared:
@@ -888,33 +985,79 @@ def allocate(lows):
             if src is not None and n in src.windows:
                 W.alias[n] = src.windows[n]
                 continue
+            src = W.lowhook_cand.get(n)
+            if src is not None and n in src.windows:
+                W.alias[n] = src.windows[n]     # src's copy, with hooks for W's differences
+                W.lowhooked[n] = src
+                continue
             own.append(n)
-        if k == 0:
-            W.windows = {n: n for n in own}
-            used |= set(own)
-            continue
         runs = []
         for n in own:
             if runs and runs[-1][-1] == n - 1 and joined(W, n - 1):
                 runs[-1].append(n)
             else:
                 runs.append([n])
-        for run in sorted(runs, key=len, reverse=True):
-            for w0 in range(1, 0x41 - len(run)):
-                if all(w0 + i not in used for i in range(len(run))):
+
+        def put(n, slot):
+            u = used_mask(W, n)
+            if slot not in occ:
+                occ[slot] = bytearray(0x8000)
+                first[slot] = (W.week, n)
+            o = occ[slot]
+            for i in range(0x8000):
+                if u[i]:
+                    o[i] = 1
+            W.windows[n] = slot
+
+        def fits(n, slot):
+            if slot not in occ:
+                return True
+            o, u = occ[slot], used_mask(W, n)
+            return not any(a and b for a, b in zip(o, u))
+
+        # banks with nothing used (week 3's $B4-$B7: zeros, never read; week 4 has data there):
+        # one physical bank of the same fill, kept whole, serves them all
+        for run in [r for r in runs if len(r) == 1 and not any(used_mask(W, r[0]))]:
+            n = run[0]
+            fill = W.rom[n * 0x8000 + 0x7FFF]
+            if fill not in empty:
+                cand = [m for m in range(0x40) if 0x80 | m in occ and not any(occ[0x80 | m])
+                        and W4.rom[m * 0x8000:(m + 1) * 0x8000] == bytes([fill]) * 0x8000]
+                if not cand:
+                    continue
+                empty[fill] = 0x80 | cand[-1]
+                occ[empty[fill]][:] = b'\x01' * 0x8000
+            W.windows[n] = empty[fill]
+            runs.remove(run)
+        if k == 0 and runs and runs[0][0] == 0:
+            r0 = runs.pop(0)
+            for i, n in enumerate(r0):
+                put(n, i)                    # $80 (and anything joined to it) from window 0
+        for run in sorted(runs, key=lambda r: -sum(sum(used_mask(W, n)) for n in r)):
+            for s0 in slots:
+                if s0 + len(run) - 1 not in slots[slots.index(s0):slots.index(s0) + len(run)]:
+                    continue
+                if all(fits(n, s0 + i) for i, n in enumerate(run)):
                     break
             else:
-                sys.exit(f'week {W.week}: no {len(run)} free consecutive windows (bank ${run[0] | 0x80:02X})')
+                sys.exit(f'week {W.week}: no room for bank ${run[0] | 0x80:02X}' + (f' (+{len(run) - 1})' if len(run) > 1 else ''))
             for i, n in enumerate(run):
-                W.windows[n] = w0 + i; used.add(w0 + i)
-    return len(used)
+                put(n, s0 + i)
+        for n in range(0x3F):                 # a stream crossing n -> n+1 must find consecutive banks
+            if joined(W, n) and W.window(n) is not None and W.window(n + 1) is not None \
+                    and W.window(n + 1) != W.window(n) + 1:
+                sys.exit(f'week {W.week}: a stream crosses ${n | 0x80:02X}-${n + 1 | 0x80:02X} but their '
+                         f'banks ({W.window(n):02X}, {W.window(n + 1):02X}) are not consecutive')
+    for W in lows:
+        W.occ, W.first = occ, first
+    return len([w for w in occ if w < 0x80])
 
 
 def build(W4, lows, hooked, pack):
     """One attempt: week 4 in place, the low weeks in windows, sharing their identical banks
     and the banks in hooked {bank: set of low weeks}. Returns (out, failures, bad_alias,
     hooks, windows): failures {bank: (reason, weeks)}, bad_alias {(week, bank)}."""
-    out = bytearray(b'\xff' * 0x800000)
+    out = bytearray(b'\xff' * (0xC00000 if os.environ.get('OVERFLOW') else 0x800000))
     for W in lows:
         W.shared = W.identical | W.dropped | {n for n, ws in hooked.items() if W.week in ws}
         # a stream that runs from one bank into the next must find both in the same copy: where
@@ -927,7 +1070,7 @@ def build(W4, lows, hooked, pack):
             for m in sorted(fix):
                 print(f'  week {W.week}: ${m | 0x80:02X} kept own (a stream crosses into or out of it)')
             W.shared -= fix
-    nwin = allocate(lows)
+    nwin = allocate(W4, lows)
     for W in lows:
         W.neutral = set() if os.environ.get('NO_NEUTRAL') else neutral_routines(W4, W, W.shared)
         print(f'week {W.week}: {len(W.neutral)} routines callable in week 4\'s copy')
@@ -958,25 +1101,35 @@ def build(W4, lows, hooked, pack):
         scratches[W.week] = scratch
         # an alias holds only if both weeks' rewritten copies are the same bytes
         for n, w in W.alias.items():
+            if n in W.lowhooked:
+                continue
             src = W.alias_cand[n]
             if imgs[src.week][n * 0x8000:(n + 1) * 0x8000] != imgs[W.week][n * 0x8000:(n + 1) * 0x8000]:
                 bad_alias.add((W.week, n))
-        for n, w in W.windows.items():
+        for n, w in W.windows.items():         # in placement order: a window's first bank comes first
             so = 0x400000 + n * 0x10000 + 0x8000
-            o = 0x400000 + w * 0x10000 + 0x8000
-            out[o:o + 0x8000] = scratch[so:so + 0x8000]
+            o = W.file_offset(n * 0x8000)
+            if W.first.get(w) == (W.week, n):
+                out[o:o + 0x8000] = scratch[so:so + 0x8000]      # whole bank, fill included
+            else:
+                u = used_mask(W, n)
+                for i in range(0x8000):
+                    if u[i]:
+                        out[o + i] = scratch[so + i]
         for n in range(0x40, 0x80):
             o = W.file_offset(n * 0x8000)
             if not pack or W.k == 0:            # the first low week's slide banks are its own
                 out[o:o + 0x8000] = scratch[o:o + 0x8000]
             elif W.rom[n * 0x8000 + 0x7000:n * 0x8000 + 0x7003] == SIG:
                 out[o + 0x7000:o + 0x8000] = scratch[o + 0x7000:o + 0x8000]   # the program only
-    taken = {w for W in lows for w in W.windows.values()}
+    taken = {w for w in lows[0].occ if w < 0x40} if lows else set()
     for w in range(0x40):
         if w not in taken:                    # unused window: STP, so a stray jump halts at once
             o = 0x400000 + w * 0x10000 + 0x8000
             out[o:o + 0x8000] = b'\xdb' * 0x8000
-    free = H.FreeSpace(W4.rom, W4.cdl, out, W4.file_offset, reserve=(0x2A,))   # $AA: room blocks (rooms.py)
+    occ = lows[0].occ if lows else {}
+    free = H.FreeSpace(W4.rom, W4.cdl, out, W4.file_offset, reserve=(0x2A,),   # $AA: room blocks (rooms.py)
+                       occ=lambda b: occ.get(0x80 | b))
     failures, total = {}, 0
     for n in sorted(hooked):
         ws = [W for W in lows if W.week in hooked[n] and n in W.shared]
@@ -988,9 +1141,29 @@ def build(W4, lows, hooked, pack):
         else:
             total += k
             print(f'  ${n | 0x80:02X}: shared by week ' + ', '.join(str(W.week) for W in ws) + f' with {k} hooks')
+    # hooks on a low week's copy: weeks that use an earlier low week's copy of bank n
+    groups = {}
+    for W in lows:
+        for n, S in W.lowhooked.items():
+            groups.setdefault((S.week, n), (S, []))[1].append(W)
+    low_fail = set()
+    for (sw, n), (S, ws) in sorted(groups.items()):
+        if not hasattr(S, 'free'):
+            S.free = H.FreeSpace(S.rom, S.cdl, out, S.file_offset, reserve=[b for b in range(0x40) if b not in S.windows],
+                                 occ=lambda b, S=S: S.occ.get(S.windows[b]))
+        k, why, bad = hook_bank(n, S, ws, imgs[sw], imgs, out, free)
+        if why:
+            print(f'  ${n | 0x80:02X}: not on week {sw}\'s copy for week ' + ', '.join(str(w) for w in sorted(bad)) + f' ({why})')
+            low_fail |= {(w, n) for w in bad}
+        else:
+            total += k
+            print(f'  ${n | 0x80:02X}: week {sw}\'s copy shared by week ' + ', '.join(str(W.week) for W in ws) + f' with {k} hooks')
+    for W in lows:
+        if hasattr(W, 'free'):
+            del W.free
     for W in [W4] + lows:                    # after the hooks, so their stubs stay where they were
         keep_scratch(W, out, free)
-    return out, failures, bad_alias, total, nwin
+    return out, failures, bad_alias, total, nwin, low_fail
 
 
 def main():
@@ -1026,6 +1199,19 @@ def main():
                 if W.rom[n * 0x8000:(n + 1) * 0x8000] == src.rom[n * 0x8000:(n + 1) * 0x8000]:
                     W.alias_cand[n] = src
                     break
+        # banks within 600 bytes of an earlier low week's: that week's copy, hooked ($80 excepted:
+        # each week's broadcast call and interrupt code are patched in its own copy)
+        W.lowhook_cand = {}
+        for n in range(1, 0x40):
+            if n in W.identical or n in W.dropped or n in W.alias_cand or os.environ.get('NO_LOWHOOK'):
+                continue
+            best = None
+            for src in lows[:k]:
+                d = sum(x != y for x, y in zip(W.rom[n * 0x8000:(n + 1) * 0x8000], src.rom[n * 0x8000:(n + 1) * 0x8000]))
+                if d < 600 and (best is None or d < best[0]):
+                    best = (d, src)
+            if best:
+                W.lowhook_cand[n] = best[1]
     # hook candidates: banks that differ from week 4 in fewer than 600 bytes (except $80, which
     # holds the vectors' window and the interrupt handlers)
     hooked = {}
@@ -1041,9 +1227,12 @@ def main():
             keep = {int(x, 16) & 0x3F for x in a.only.split(',') if x}
             hooked = {n: ws for n, ws in hooked.items() if n in keep}
     while True:
-        out, failures, bad_alias, total, nwin = build(W4, lows, hooked, pack)
-        if not failures and not bad_alias:
+        out, failures, bad_alias, total, nwin, low_fail = build(W4, lows, hooked, pack)
+        if not failures and not bad_alias and not low_fail:
             break
+        for wk, n in sorted(low_fail):
+            W = next(W for W in lows if W.week == wk)
+            del W.lowhook_cand[n]
         for n, (why, bad) in sorted(failures.items()):
             print(f'  ${n | 0x80:02X}: not shared by week ' + ', '.join(str(w) for w in sorted(bad)) + f' ({why})')
             hooked[n] -= bad
@@ -1059,10 +1248,12 @@ def main():
               f'{len(W.dropped)} moved out, {nh} hooked), {len(W.alias)} shared with an earlier low week, '
               f'{len(W.windows)} own windows; dispatcher ${W.address(0x808136):06X}, '
               f'room hook ${W.address(0x82D00A):06X}')
-        if W.k:
+        if True:
             print(f'  week {W.week} windows: ' + ' '.join(f'${n | 0x80:02X}>{w:02X}' for n, w in sorted(W.windows.items()))
                   + ' | from week ' + ' '.join(f'${n | 0x80:02X}>{w:02X}' for n, w in sorted(W.alias.items())))
     print(f'{nwin} of 64 windows used; {total} hooks')
+    if nwin > 64:
+        sys.exit('too many windows')
 
     # The vectors (in the $00:FFxx window, i.e. the first low week's copy of bank $80) jump to
     # that week's reset, NMI and IRQ code. --boot points them at another week's instead.

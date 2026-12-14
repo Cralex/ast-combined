@@ -24,7 +24,11 @@ WEEK = 0x7FFFF9
 class FreeSpace:
     """Runs of unused bytes in week 4's main-game banks (00/FF, never logged as code or data)."""
 
-    def __init__(self, rom, cdl, out, file_offset, reserve=()):
+    def __init__(self, rom, cdl, out, file_offset, reserve=(), occ=None):
+        """occ(bank): occupancy of the physical bank that LoROM bank b of this rom lands in
+        (build_merged.allocate: nonzero = used by a bank placed there, or by a stub), or None.
+        With occ, only bytes it leaves free are handed out, and allocations mark it."""
+        self.occ = occ
         self.runs = {}                       # LoROM bank -> list of [start pc, end pc)
         for b in range(0x40):
             if b in reserve:
@@ -43,11 +47,21 @@ class FreeSpace:
     def alloc(self, size, bank=None):
         banks = [bank] if bank is not None else sorted(self.runs, key=lambda b: -sum(e - s for s, e in self.runs[b]))
         for b in banks:
+            o = self.occ(b) if self.occ else None
             for r in self.runs.get(b, []):
-                if r[1] - r[0] >= size:
-                    pc = r[0]
-                    r[0] += size
-                    return pc
+                s = r[0]
+                while r[1] - s >= size:
+                    if o is not None:
+                        # taken: used by a bank in this physical bank (its own included: only
+                        # the space used_mask calls free is safe), or by an earlier stub
+                        hit = [k for k in range(size) if o[(s + k) & 0x7FFF]]
+                        if hit:
+                            s += hit[-1] + 1
+                            continue
+                        for k in range(size):
+                            o[(s + k) & 0x7FFF] = 2
+                    r[0] = s + size
+                    return s
         return None
 
 
@@ -83,11 +97,12 @@ def relocate(code, at_snes, stub_snes):
     return bytes(out)
 
 
-def stub_bytes(variants, back, stub_snes):
-    """variants: {week: bytes} (week 4 required). Returns the stub as bytes."""
+def stub_bytes(variants, back, stub_snes, default=4):
+    """variants: {week: bytes}, including the default week's (the week whose copy holds the
+    hook; the others are compared for). Returns the stub as bytes."""
     head = bytes([0x08, 0xE2, 0x20, 0x48, 0xAF]) + WEEK.to_bytes(3, 'little')
-    others = [w for w in sorted(variants) if w != 4]
-    tail4 = bytes([0x68, 0x28]) + variants[4] + b'\x5c' + back.to_bytes(3, 'little')
+    others = [w for w in sorted(variants) if w != default]
+    tail4 = bytes([0x68, 0x28]) + variants[default] + b'\x5c' + back.to_bytes(3, 'little')
     tails = [bytes([0x68, 0x28]) + variants[w] + b'\x5c' + back.to_bytes(3, 'little') for w in others]
     # compare chain: CMP #w : BEQ to its tail, laid out after week 4's tail
     chain_len = 4 * len(others)

@@ -590,6 +590,61 @@ chest table (`$9F:8BBE`, 56 entries, read at `$81:DF90`) is identical and holds 
 brief music "hiccups" match sound effects taking a voice (the fire statue's shot every 128
 frames; a `$0C` sent by the broadcast code in a house), with no lag frames.
 
+## 5k. All four weeks in one image (2026-12-13)
+
+`build_merged.py --weeks 3,1,2` builds weeks 1-4 into the 8 MB image: 61 of 64 windows, 1,435
+hooks. Before this, weeks 3+1 alone used 63. What changed:
+
+- **Fill noise.** The BS dumps carry sparse bit flips in empty fill (`$88:F860`: `08`/`02` in
+  week 1, `10`/`04`/`01` in week 4; `$98:F416` `FD` among `FF`). A difference counts as noise
+  when the 8 bytes on each side are unlogged in every week and three quarters of the
+  unlogged bytes in the 64 around it are `$00` (or `$FF`) in every copy; the shared copy
+  keeps week 4's bytes. This is what blocked most of the "data differs" banks of 5i.
+- **Unlogged calls.** A `JSL`/`JML` no playthrough ran, identical in every week except its
+  target (code into banks whose layout differs), is a 4-byte hook of its own.
+- **Hooks on a low week's copy.** A bank within 600 bytes of an earlier low week's own copy
+  uses that copy, hooked (`hook_bank` takes any base week: its copy holds the hook, it is the
+  stub's default case, stubs that need the bank come from that week's free space). Week 2
+  uses week 1's `$85`, `$87`, `$8D`, `$9C`, `$A4`. `$80` is excluded (each week's broadcast
+  call and interrupt code are patched in its own copy).
+- **Overlays.** A physical bank (a window, or one of week 4's `$80-$BF`) can hold several
+  banks whose used bytes don't meet; each keeps its addresses, only its bank number changes.
+  Free = an unlogged run of `$00`/`$FF` reaching the bank's end (at least 512 bytes) or at
+  least 4 KB long anywhere, minus 16 bytes at each end. Shorter runs inside a bank stay used:
+  DMA reads aren't logged (blank tiles), and other weeks point at week 4's empty room
+  layers. Week 4's `$91-$96` and `$AA-$AF` are never shared. Week 3's `$80` stays in window
+  0 (the vectors); runs a data stream crosses stay in consecutive banks. Banks with nothing
+  used (`$B4-$B7` of weeks 1-3: zeros, never read) all point at one empty week 4 bank
+  (`$BF`), kept whole. Some low-week banks now run from week 4's fast region (week 3's `$81`
+  at `$A2`, `$82` at `$A7`, ...).
+- **Hook stubs use only overlay-free space.** `FreeSpace` used to take any 32+ unlogged
+  zero bytes, which include week 4's empty room layers in `$AB-$AF`; once overlays took the
+  empty banks, stubs landed there and broke rooms of weeks 4 and 3 (the build-time room
+  check caught it). Stubs now come only from space `used_mask` calls free, and allocations
+  mark it.
+- **Static code discovery** (`extend.py`): a routine counts as returning if one path returns
+  with pushes and pulls balanced (a path that pulls the return address aborts the caller:
+  `PLA : PLA : RTS` in the sprite routines), and the check follows in-bank `JMP (abs,X)`
+  tables. Before this, week 2 hung when loading a save: `$9F:E115` (`JSL $9FC39F`, after
+  `JSR $C0E0` and `JSR $E14F`) was never logged, never found, so never rewritten, and week 2
+  ran week 4's `$9F` (found by recording the last 400 instructions before the CPU reached
+  window 0).
+- `OVERFLOW=1` lets the allocator use imaginary windows past `$3F` to measure a layout that
+  doesn't fit yet.
+
+Verification (`ast_merged_w312*.sfc`): week 4 lockstep identical. Rooms 144/144 for weeks
+3, 1 and 2 (map hash). Exit sweeps: week 2 67 of 68 identical (`$41-$58` hang in the original
+with this save too); week 1 as before (`$02` open, the original hangs on 24); week 3 80 of
+84. The exit differences at `$04` (weeks 2, 3) and `$0B` (week 3) are timing: the merged
+images reach play 80-200 frames later (low weeks run from slow ROM), the broadcast clock runs
+on, and the exit screen's sprites follow it. The original agrees with itself, the previous
+build and this one each give other sprites there, and the save data loaded is identical
+(except `$7E:F415`, a timer).
+
+Next: week switching at run time (one boot for all weeks), then the remaining hook blockers
+(`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data, the `$8E` sheet table) to free
+windows for the Master Quest rooms and other additions.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,

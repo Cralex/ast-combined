@@ -52,8 +52,12 @@ PULL = {'PLA', 'PLX', 'PLY', 'PLB', 'PLD', 'PLP'}
 
 def _returns(rom, cdl, t, ret, limit=200):
     """Static check over logged code: every path from t that is followed reaches `ret` (RTS or
-    RTL), none pulls more than it pushed (which would take the return address), none calls an
-    inline jump-table dispatcher, and at least one path ends in `ret`."""
+    RTL), none calls an inline jump-table dispatcher, and at least one path ends in `ret` with
+    its pushes and pulls balanced. A path that pulls more than it pushed takes the return
+    address: it aborts the caller (ALttP's sprite routines: PLA : PLA : RTS when the sprite is
+    inactive, $9F:C0E0 in week 2) and is not followed further; the routine still returns on its
+    other paths. An inline-table dispatcher pulls the return address on every path, so none
+    returns balanced."""
     seen, work, found = set(), [(t, 0)], False
     while work:
         pc, depth = work.pop()
@@ -69,13 +73,27 @@ def _returns(rom, cdl, t, ret, limit=200):
             elif m in PULL:
                 depth -= 1
                 if depth < 0:
-                    return False
+                    break                      # takes the return address: aborts the caller
             if m == 'JSL' and mode == 'long' and (operand | 0x800000) in JUMP_TABLES:
                 return False
             if m in ('RTS', 'RTL', 'RTI'):
                 if m != ret:
                     return False
-                found = True; break
+                found = found or depth == 0; break
+            if m == 'JMP' and mode == 'absxi' and operand >= 0x8000:
+                # in-bank jump table: follow the entries that point at known code (jump_tables()
+                # has already turned the table's targets into code), up to the first that doesn't
+                base = (pc & ~0x7FFF) | (operand & 0x7FFF)
+                for e in range(0, 0x100, 2):
+                    q = base + e
+                    if q + 1 >= len(rom) or (q & ~0x7FFF) != (pc & ~0x7FFF):
+                        break
+                    v = rom[q] | rom[q + 1] << 8
+                    x = (pc & ~0x7FFF) | (v & 0x7FFF)
+                    if v < 0x8000 or not cdl[x] & CODE:
+                        break
+                    work.append((x, depth))
+                break
             if m in ('JMP', 'JML') and mode not in ('abs', 'long') or m == 'STP':
                 return False
             for x in targets(pc, m, mode, length, operand):
