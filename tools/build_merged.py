@@ -968,6 +968,7 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
     return hooks, None, set()
 
 
+FASTROM = True                                              # main --slow-rom turns it off
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
 
 
@@ -1216,6 +1217,15 @@ def build(W4, lows, hooked, pack):
             del W.free
     for W in [W4] + lows:                    # after the hooks, so their stubs stay where they were
         keep_scratch(W, out, free)
+    if FASTROM:
+        import fastrom
+
+        def alloc(size):
+            spc = free.alloc(size)
+            return free.file_offset(spc), D.lorom_snes(spc)
+        st = fastrom.patch(out, alloc)
+        print(f'FastROM back on after the intro slideshow: {len(st)} return(s), stub at '
+              + ' '.join(f'${x:06X}' for x in st))
     return out, failures, bad_alias, total, nwin, low_fail
 
 
@@ -1227,8 +1237,11 @@ def main():
     ap.add_argument('--no-hooks', action='store_true', help='share only identical data banks')
     ap.add_argument('--only', help='hook only these banks, e.g. 81,86 (for testing)')
     ap.add_argument('--boot', type=int, help='week the vectors start (default: the first low week); 4 for week 4')
+    ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
+    global FASTROM
+    FASTROM = not a.slow_rom
     weeks = [int(x) for x in a.weeks.split(',')] if a.weeks else [a.week]
     if None in weeks or len(set(weeks)) != len(weeks) or not all(w in (1, 2, 3) for w in weeks) or len(weeks) > 3:
         sys.exit('give --week N or --weeks N,M,... (weeks 1-3, each once)')

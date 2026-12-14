@@ -645,15 +645,15 @@ Next: week switching at run time (one boot for all weeks), then the remaining ho
 (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data, the `$8E` sheet table) to free
 windows for the Master Quest rooms and other additions.
 
-## 5l. Week 2 play test: slowdown and the ocarina (2026-12-14)
+## 5l. Week 2 play test: slowdown, FastROM and the ocarina (2026-12-14)
 
 - **Slowdown in the week 2 boss room** (room `$12`, many sprites, worse with bombs). The
   original lags there too. Measured from the tester's savestate, moved over to the original week 2 (load at the
   main loop, set K and DBR to `$80`), CPU time from the mode dispatcher to the main loop's
   wait at `$808A`: the merged build used 6.5% more master clocks per frame (24.8% lag frames
   over 600 frames, original 18.5%).
-  - **Not ROM speed.** AST never sets FastROM (`$420D` stays 0), so all banks run at 2.68 MHz
-    in the originals too, and where a low week's code sits in the image costs nothing.
+  - **ROM speed** (measured with the original's slow setting): the game sets FastROM at
+    reset, but it is off during play in all four weeks. See FastROM below.
   - **Hook stubs.** About half was the sine table read 16 times a frame by the boss's
     orbiting fireballs (`$9E:898B`/`$899E`, `LDA $84xxxx,X`). The table sits at a different
     offset of `$84` in each week, so the builder hooked both reads. The tables are identical.
@@ -668,6 +668,26 @@ windows for the Master Quest rooms and other additions.
     (windows we don't have).
   - Verification as in 5k: week 4 lockstep identical, rooms 144/144 for weeks 1-3, exits
     differ only where the original hangs, and the `$04` timing difference.
+- **FastROM.** The game sets `$420D` (FastROM) at reset (`$80:8073`). Every slideshow
+  program clears it with the other CPU registers (the run of `STA $4200-$420D` with A = 0,
+  e.g. `$C1:F10D`). The game turns it back on when a slideshow returns through `$9C:D21B`
+  (`LDA #$01 : STA $420D` just before re-enabling NMI), but the intro's return at `$A8:8676`
+  only re-enables NMI. So every week played at 2.68 MHz after the intro. No record of a reason
+  was found (restoration team's notes, Satellaview header docs).
+  - The slideshows do need the slow setting. With the clear removed, the original week 4's intro
+    ignored Start and played the whole show (2000 frames instead of 429). So the slideshows
+    stay as they are; `tools/fastrom.py` points the `$A8:8676` return's `JML` at a stub that
+    also sets `$420D`. `build_merged.py` does this by default (`--slow-rom` leaves it out).
+    `fastrom.py IN OUT` patches an original the same way for comparison runs.
+  - Effect, boss room from the savestate: original week 2 83% of its slow CPU time; merged
+    week 2 97% (its own banks sit in `$00-$3F`, which are always slow; only shared week 4
+    code speeds up); week 4 about the same as the original. Step 2 (moving the low weeks' hot code
+    banks into `$80-$BF` and week 4's data out) would give them the full gain; plan it with
+    the window rework.
+  - Verification against the originals patched the same way: week 4 lockstep identical
+    (modules and timing), rooms 144/144 for weeks 1-3, exits as before (one more timing
+    difference in week 3, `$1F`). FastROM is on in play in boot 1 and boot 2 from frame 771.
+  - A savestate keeps the register: states made with an earlier build stay slow until a reset.
 - **Ocarina or flute.** All four weeks call the item OCARINA: in the item menu (tilemap text at
   `$0A:DEDA` in weeks 1-2, `$0A:DED8` in weeks 3-4) and in three dialogue lines (the bird). One line in every
   week's text says "flute": "It seems that playing the flute puts them in a trance. Let's
