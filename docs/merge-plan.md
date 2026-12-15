@@ -694,6 +694,26 @@ windows for the Master Quest rooms and other additions.
   play softly for them." (week 1-3 file `0x1E5B23`). Who says it is not yet known; it may be
   a line left over from the original game, unused in AST. Decide with the translation work.
 
+## 5m. Play test findings checked against the originals (2026-12-14)
+
+The user's savestates from the merged build were replayed in the original ROMs (with the
+FastROM patch) with the same inputs, logging sprites each 10 frames. Transplanting a merged
+week 1 state: if it was saved in the frame interrupt (pc `$00:FFA1`), the return address on the
+stack (sp+4) and DBR hold the merged bank `$12`; both become `$80`. Both findings match the
+original exactly, so they are the games' own behavior:
+
+- **Week 1, fairy vanishes on the stairs (room `$53`).** The fairy (sprite `$E3`, from the
+  timed "fairies have appeared" event) stays in the room; when Link goes down the stairs to the
+  lower layer it's moved to floor 1 and is then hidden behind the upper level.
+- **Week 1, fire-shooting trap sound (room `$23`).** A fire statue (sprite `$C5`) sits in the
+  same room above the top wall, at `$07C0,$04C0`. Once the camera is close enough it is active
+  and fires (sprite `$55`) every ~130 frames, off screen. Same frames in the original.
+- **Week 2: the witch's text before the results screen seems to start with a space or
+  indent.** Not checked yet; compare with the original, and see the end-of-week witch scene in
+  section 6.
+- Week 2's busy rooms and the boss felt better with the FastROM build; week 2's ending
+  slideshow, rooms and minigame looked right; no issues found in week 3.
+
 ## 5. Next steps
 
 1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
