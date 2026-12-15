@@ -162,3 +162,27 @@ def selector_fixed(org, target, week):
     a = Asm(org)
     a(0x78, 0x38, 0xFB, 0xA9, week); a.long(0x8F, WEEK); a.long(0x5C, target)
     return a.done()
+
+
+TICK = bytes.fromhex('c220affaff7f3ad013afffff7f1a22')     # $80:F8E5 in every week: the clock
+
+
+def quick_end(out, alloc, weeks):
+    """Testing: the clock jumps to its last minute ($37) at its first tick, so every week ends
+    within about a minute of play. The tick ($80:F8E7, LDA $7FFFFA : DEC, then the minute goes
+    up when that count reaches 0) runs only while the clock runs, so the intro, slides and
+    file screens are left alone. Returns the stub's CPU address and the number of sites."""
+    a = Asm(0)
+    a(0xE2, 0x20); a.long(0xAF, 0x7FFFFF)    # SEP #$20 : LDA $7FFFFF
+    a(0xC9, 0x37, (BCS, 'late'), 0xA9, 0x37); a.long(0x8F, 0x7FFFFF)
+    a('late:', 0xC2, 0x20); a.long(0xAF, 0x7FFFFA)   # REP #$20 : LDA $7FFFFA (as replaced)
+    a(0x6B)                                   # RTL
+    code = a.done()
+    o, cpu = alloc(len(code))
+    out[o:o + len(code)] = code
+    n, i = 0, out.find(TICK)
+    while i >= 0:
+        out[i + 2:i + 6] = b'\x22' + cpu.to_bytes(3, 'little')   # JSL stub over LDA $7FFFFA
+        n, i = n + 1, out.find(TICK, i + 1)
+    assert n == weeks, f'clock tick found {n} times, not once in each of {weeks} weeks'
+    return cpu, n

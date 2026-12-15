@@ -969,6 +969,7 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
 
 
 FASTROM = True                                              # main --slow-rom turns it off
+QUICK = False                                               # main --quick-end
 BOOT = None                                                 # main --boot: always start that week
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
 
@@ -1241,6 +1242,9 @@ def build(W4, lows, hooked, pack):
     ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, BOOT)
     print('week switch: ' + ' '.join(f'{k} ${v:06X}' for k, v in ws.items())
           + (f'; always boots week {BOOT}' if BOOT else f'; new game: week {default}'))
+    if QUICK:
+        cpu, n = WS.quick_end(out, alloc_ws, len(lows) + 1)
+        print(f'quick end (testing): clock to minute $37 at its first tick, {n} sites, stub ${cpu:06X}')
     return out, failures, bad_alias, total, nwin, low_fail
 
 
@@ -1256,10 +1260,12 @@ def main():
     ap.add_argument('--no-hooks', action='store_true', help='share only identical data banks')
     ap.add_argument('--only', help='hook only these banks, e.g. 81,86 (for testing)')
     ap.add_argument('--boot', type=int, help='always start this week (testing); default: the save decides (tools/weekswitch.py)')
+    ap.add_argument('--quick-end', action='store_true', help='testing: every week ends about a minute into play (tools/weekswitch.py)')
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
-    global FASTROM, BOOT
+    global FASTROM, BOOT, QUICK
+    QUICK = a.quick_end
     FASTROM = not a.slow_rom
     BOOT = a.boot
     if BOOT and BOOT != 4 and BOOT not in weeks_arg(a):
@@ -1376,7 +1382,7 @@ def main():
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x1C:base + 0x20] = (s ^ 0xFFFF).to_bytes(2, 'little') + s.to_bytes(2, 'little')
     tag = ''.join(str(w) for w in weeks)
-    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + '.sfc'
+    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + '.sfc'
     open(path, 'wb').write(out)
     print(f'wrote {path} (checksum {s:04X})')
 

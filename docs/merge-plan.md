@@ -760,6 +760,16 @@ is identical there except `$7FFFF9`: the original sets the week at `$80:8041` on
 `$7FFFEC` is nonzero, which a test that clears RAM never has (real power-on RAM is random),
 while the selector always sets it.
 
+**Test build for play testing week changes:** `build_merged.py --weeks 3,1,2 --quick-end`
+writes `ast_merged_w312_quick.sfc`, where every week ends about a minute into play. The
+clock's tick (`$80:F8E5`: `LDA $7FFFFA : DEC`, the minute going up when the count reaches 0;
+one copy per week, one of them calling a relocated `$80:F930`) calls a stub that first raises
+the minute to `$37`. The tick runs only while the clock runs, so the intro, slides and file
+screens are unchanged. From power-on with the user's saves (copies) and Start pressed on the
+title, file and ending screens: weeks 1 to 2 to 3, 2 to 3 to 4, and 3 to 4 to week 4's
+time-out ending each ran through. Timed events set for earlier minutes are skipped in this
+build.
+
 ## 5. Next steps
 
 1. **Chapter select and earlier-week saves** (discussion deferred by the user): how a file
