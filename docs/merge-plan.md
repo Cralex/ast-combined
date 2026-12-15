@@ -714,16 +714,61 @@ original exactly, so they are the games' own behavior:
 - Week 2's busy rooms and the boss felt better with the FastROM build; week 2's ending
   slideshow, rooms and minigame looked right; no issues found in week 3.
 
+## 5n. Week switching at run time (2026-12-15)
+
+One image now plays every week in turn (`tools/weekswitch.py`, applied by `build_merged.py`;
+`--boot N` still forces week N at every reset, for testing).
+
+- **Reset** (`$00:FFA5`) runs a selector before any week's code. No file in save RAM
+  (`$0412/$0413` not `$55 $55`, or `$0414` not 1-4): week 1. Otherwise the save's week
+  (`$0414`), or the next one when the finish marker says that week is done. It writes
+  `$7FFFF9` and jumps to that week's own reset code.
+- **NMI and IRQ** (`$00:FFA1`, `$00:FFA9`) go to the running week's handler by `$7FFFF9`.
+- **End of weeks 1-3.** The week ends at minute `$38` of the clock (`$7FFFFF`, one minute
+  per 3600 frames, `$80:F930`); the game saves the file then, before the ending. After the
+  results (which wait for a button from the pad's high byte: B, Y, Select, Start or the
+  D-pad) the still picture loops at `$B3:F1BB` with NMI off and the music playing. At
+  `$B3:F1B7` the game now jumps to new code that writes the finish marker, waits for all
+  buttons up and then any press, fades the picture (4 frames a step) and the music (`$F1` to
+  `$2140`, the game's own fade command), sends `$FF` so the sound driver returns to the IPL
+  loader (a soft reset leaves it running; the reset code's upload waits for `$BBAA`) and
+  jumps to the selector.
+- **Finish marker:** `'W' 'K' week ~week` at save RAM `$1FF0`. `$0000-$04FF` is the file,
+  `$0500-$09FF` its backup, `$0A00-$0EFF` a scratch copy (used when swapping the two;
+  empty in every save, so it first looked free); `$0F00-$1FFF` is never used by any week and
+  holds whatever the RAM powered up with.
+- **The next week's file screen** treats the file as a save from another week, as it did when
+  a save was copied between the original ROMs: `$9F:800C` (0, 2, 4, 6 by week) differs from
+  the file's `$040E`, so it backs the file up to `$0500`, clears it and restores it with
+  progress kept (`$8C:E13F` in week 3).
+
+Verification: from the user's savestates, the clock set to minute `$37`, each end of week ran
+into the next week, and the file loaded there was compared with the original next week booted
+with the same save RAM (the switch's): week 1 to 2 and 2 to 3 match except the save checksum
+(`$0002-$0005`), the timer `$0415` and two bytes the file screen fills from a table read with
+an out-of-range index (the file's `$0416`, e.g. `$CCEA`): the original reads open bus or
+unrelated ROM there, the merged image other bytes (`$041A/B` in week 2, `$041C/D` in week 3).
+Week 3 to 4: identical except the checksum. Power-on picks week 1 with no file, the save's
+week without a marker or with a stale one, and the next week with one (week 4 stays 4).
+Regression (sweep saves: the user's original week 1 and 2 saves, `user3.srm` for week 3):
+rooms 144/144 identical in weeks 1, 2 and 3; exits differ only at the known timing cases
+(`$04`, `$1F`) and at entrances where the original hangs as well. Week 4 lockstep: modules
+identical; 10 of 1700 samples differ, at frame 48 and 672-800 (the intro and title, as
+before). Frame 48: the sound upload's port writes are the same values in the same order
+(about 65,000 by then) but the merged image is 2 writes ahead when the sample is taken. WRAM
+is identical there except `$7FFFF9`: the original sets the week at `$80:8041` only when
+`$7FFFEC` is nonzero, which a test that clears RAM never has (real power-on RAM is random),
+while the selector always sets it.
+
 ## 5. Next steps
 
-1. **Data catalogue:** list each week-specific data block (rooms, sprites, graphics, text,
-   overworld screens), the code that references it, and its format. Decide shared, per-week
-   or superset for each.
-2. **Review the edited hunks** (`build/weekmap_wN.hunks.txt`) and sort them into per-week
-   constants, per-week branches, or later-week fixes that apply to all weeks.
-3. **Proof of concept:** a build tool that takes the four user ROMs and produces a week 4
-   ExHiROM image with the intro relocated and SRAM remapped. Week 4 should play identically.
-   Then add one other week's data and code on top.
+1. **Chapter select and earlier-week saves** (discussion deferred by the user): how a file
+   replays a week it has reached. The selector at reset is where a choice would go.
+2. **Remaining hook blockers** (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data,
+   the `$8E` sheet table), to free windows for the Master Quest rooms and other additions.
+3. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
+4. **Features:** Master Quest per file, mascots, translations (the flute line, the witch's
+   end-of-week message, which still says to copy the save), more save slots.
 
 ## 6. Design decisions for later
 
@@ -734,8 +779,10 @@ original exactly, so they are the games' own behavior:
   the save's week and two other identifiers with the running week, and if they differ it runs
   a "new week" path that resets per-week state and keeps progress. A hidden chapter select
   (a button combination on the file screen) lets a file replay any week it has reached,
-  because weeks are timed and some things can be missed. The file screen at boot comes from
-  week 4. Check both ways a week can end (normal ending, timer running out).
+  because weeks are timed and some things can be missed. Progression is built (section 5n);
+  the chapter select is not. Weeks end only when the clock runs out (dying returns to the
+  week's start), and the ending then plays as usual; week 4 also has a failure ending if the
+  final boss isn't beaten.
 - **More save slots.** AST keeps one file (one `$500`-byte block, plus what looks like a
   backup area) in 8 KB of save RAM, which in ALttP holds three. Two or three slots would fit;
   the work is in the file screen. Slot 1 must stay compatible with existing saves. After the

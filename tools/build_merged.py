@@ -969,6 +969,7 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
 
 
 FASTROM = True                                              # main --slow-rom turns it off
+BOOT = None                                                 # main --boot: always start that week
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
 
 
@@ -1226,7 +1227,25 @@ def build(W4, lows, hooked, pack):
         st = fastrom.patch(out, alloc)
         print(f'FastROM back on after the intro slideshow: {len(st)} return(s), stub at '
               + ' '.join(f'${x:06X}' for x in st))
+    # week switching at run time (tools/weekswitch.py)
+    import weekswitch as WS
+
+    def alloc_ws(size):
+        spc = free.alloc(size)
+        return free.file_offset(spc), D.lorom_snes(spc)
+    resets, nmis, irqs = {4: 0x808000}, {4: 0x80814A}, {4: 0x80835D}
+    for W in lows:
+        resets[W.week], nmis[W.week], irqs[W.week] = (W.address(a) for a in (0x808000, 0x80814A, 0x80835D))
+    ends = [W.file_offset(D.lorom_pc(WS.END_SITE)) for W in lows]
+    default = 1 if any(W.week == 1 for W in lows) else (lows[0].week if lows else 4)
+    ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, BOOT)
+    print('week switch: ' + ' '.join(f'{k} ${v:06X}' for k, v in ws.items())
+          + (f'; always boots week {BOOT}' if BOOT else f'; new game: week {default}'))
     return out, failures, bad_alias, total, nwin, low_fail
+
+
+def weeks_arg(a):
+    return [int(x) for x in a.weeks.split(',')] if a.weeks else [a.week]
 
 
 def main():
@@ -1236,12 +1255,15 @@ def main():
     ap.add_argument('--out')
     ap.add_argument('--no-hooks', action='store_true', help='share only identical data banks')
     ap.add_argument('--only', help='hook only these banks, e.g. 81,86 (for testing)')
-    ap.add_argument('--boot', type=int, help='week the vectors start (default: the first low week); 4 for week 4')
+    ap.add_argument('--boot', type=int, help='always start this week (testing); default: the save decides (tools/weekswitch.py)')
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
-    global FASTROM
+    global FASTROM, BOOT
     FASTROM = not a.slow_rom
+    BOOT = a.boot
+    if BOOT and BOOT != 4 and BOOT not in weeks_arg(a):
+        sys.exit(f'--boot {BOOT}: not a week in this image')
     weeks = [int(x) for x in a.weeks.split(',')] if a.weeks else [a.week]
     if None in weeks or len(set(weeks)) != len(weeks) or not all(w in (1, 2, 3) for w in weeks) or len(weeks) > 3:
         sys.exit('give --week N or --weeks N,M,... (weeks 1-3, each once)')
@@ -1321,20 +1343,6 @@ def main():
     if nwin > 64:
         sys.exit('too many windows')
 
-    # The vectors (in the $00:FFxx window, i.e. the first low week's copy of bank $80) jump to
-    # that week's reset, NMI and IRQ code. --boot points them at another week's instead.
-    boot = a.boot or weeks[0]
-    if boot != weeks[0]:
-        BW = W4 if boot == 4 else next((W for W in lows if W.week == boot), None)
-        if BW is None:
-            sys.exit(f'--boot {boot}: not a week in this image')
-        for at, tgt in ((0xFFA1, 0x80814A), (0xFFA5, 0x808000), (0xFFA9, 0x80835D)):
-            o = 0x400000 + at
-            if out[o] != 0x5C:
-                sys.exit(f'unexpected vector stub at $00:{at:04X}')
-            t = tgt if boot == 4 else BW.address(tgt)
-            out[o + 1:o + 4] = t.to_bytes(3, 'little')
-
     if pack:
         import slides as SL
         st = SL.pack(out, [('4', W4.rom, W4.file_offset)] + [(str(W.week), W.rom, W.file_offset) for W in lows])
@@ -1368,9 +1376,9 @@ def main():
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x1C:base + 0x20] = (s ^ 0xFFFF).to_bytes(2, 'little') + s.to_bytes(2, 'little')
     tag = ''.join(str(w) for w in weeks)
-    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{boot}' if boot != weeks[0] else '') + '.sfc'
+    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + '.sfc'
     open(path, 'wb').write(out)
-    print(f'wrote {path} (checksum {s:04X}); boots into week {boot}')
+    print(f'wrote {path} (checksum {s:04X})')
 
 
 if __name__ == '__main__':
