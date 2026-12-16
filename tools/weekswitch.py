@@ -1,29 +1,26 @@
 """Week switching at run time: one image plays every week in turn.
 
-Three pieces, all in free space in week 4's banks (fast ROM):
+All in free space in week 4's banks (fast ROM); see docs/merge-plan.md 5n-5p.
 
-- Reset ($00:FFA5) runs a selector before any week's code. It picks week 1 unless save RAM
-  holds a file ($0412/$0413 = $55 $55, the identifiers every week writes) of week 1-4 at
-  $0414. Then it runs the save's week, or the week after it when the finish marker says the
-  file has finished that week. The marker is 4 bytes at $1FF0 ($0F00-$1FFF is never used):
-  'W' 'K' week ~week. It stores the week in $7FFFF9 and jumps to that week's own reset code
-  (which stores the same number again at $80:8041).
+- Reset ($00:FFA5) runs a selector before any week's code: a week requested by the day select,
+  else week 1 with no file ($0412/$0413 = $55 $55 and $0414 = 1-4 mark one), else the save's
+  week, the next week when the finish marker says it is done, or the furthest week reached if
+  that is later. It stores the week in $7FFFF9 and jumps to that week's reset code.
 - NMI ($00:FFA1) and IRQ ($00:FFA9) go to the running week's handler, by $7FFFF9.
-- Weeks 1-3 end on a still picture ($B3:F1B7 starts an endless loop, the music still playing).
-  As it appears, the finish marker for the running week is written, so switching off there
-  also leads to the next week. The picture then stays until any button is pressed (all
-  released first); the picture and the music fade out, the sound driver goes back to its IPL
-  loader ($FF, as the game sends before each later upload) and the CPU resets into the
-  selector. The next week loads the file through the game's own path for a save from another
-  week (checked at its file screen: the backup at $0500 is made and the file restored with
-  progress kept, as when a save was copied between the original ROMs).
-
-The game saves when the week's time runs out (minute $38), before the ending, so the file is
-current when the marker is written. Week 4 ends as before (no next week).
+- The finish marker ('W' 'K' week ~week at save RAM $1FF0) is written at the week-end save,
+  on the first frame of the ending. Weeks 1-3 end on a still picture ($B3:F1B7): it now waits
+  for a button, fades the picture and music, returns the sound driver to its IPL loader and
+  resets into the selector. The next week loads the file through the game's own path for a
+  save from another week (progress kept).
+- The autosave waits for a loaded file, the file menus move on Up/Down, ERASE restarts into
+  week 1, and Select + START on the file menu opens the day select.
 """
 
 SRAM = 0xA06000          # save RAM offset 0 in the merged image ($70:0000 in the originals)
 MARK = SRAM + 0x1FF0     # save RAM $0F00-$1FFF: never used by any week ($0A00-$0EFF is a scratch copy)
+REQ = SRAM + 0x1FF4      # week request from the week select: 'R' 'Q' week ~week (one shot)
+FAR = SRAM + 0x1FF8      # furthest week the file has reached: 'F' 'W' week ~week
+VARS = SRAM + 0x1C00     # week select: $1C00-$1DFF saved menu rows, $1E00 cursor, $1E02/4 pad
 WEEK = 0x7FFFF9
 MINUTE = 0x7FFFFF        # the clock's minute; $7FFFFA counts the frames left in it
 # CLEAR_MINUTE: the autosave ($80:F760) runs at the start of every minute once the minute is 7
@@ -36,7 +33,7 @@ END_BYTES = bytes.fromhex('58a23000')
 
 
 class Asm:
-    """Just enough of an assembler: bytes, labels, 8-bit branches, absolute JSR."""
+    """Just enough of an assembler: bytes, labels, 8-bit branches, absolute JSR and JMP."""
 
     def __init__(self, org):
         self.org, self.b, self.labels, self.fix = org, bytearray(), {}, []
@@ -49,7 +46,7 @@ class Asm:
                 op, lab = x
                 self.b.append(op)
                 self.fix.append((len(self.b), op, lab))
-                self.b += b'\0\0' if op == 0x20 else b'\0'
+                self.b += b'\0\0' if op in (0x20, 0x4C) else b'\0'
             else:
                 self.b += bytes(x) if isinstance(x, (bytes, list)) else bytes([x])
         return self
@@ -60,7 +57,7 @@ class Asm:
     def done(self):
         for at, op, lab in self.fix:
             t = self.labels[lab]
-            if op == 0x20:
+            if op in (0x20, 0x4C):
                 assert t >> 16 == self.org >> 16
                 self.b[at:at + 2] = (t & 0xFFFF).to_bytes(2, 'little')
             else:
@@ -70,27 +67,58 @@ class Asm:
         return bytes(self.b)
 
 
-BNE, BEQ, BCC, BCS, BMI, BPL, JSR = 0xD0, 0xF0, 0x90, 0xB0, 0x30, 0x10, 0x20
+BNE, BEQ, BCC, BCS, BMI, BPL, BRA, JSR, JMP = 0xD0, 0xF0, 0x90, 0xB0, 0x30, 0x10, 0x80, 0x20, 0x4C
+
+
+def valid(a, at, k1, k2, fail):
+    """Check a 4-byte record k1 k2 week ~week at save RAM address `at`; leaves A = week."""
+    a.long(0xAF, at); a(0xC9, ord(k1), (BNE, fail))
+    a.long(0xAF, at + 1); a(0xC9, ord(k2), (BNE, fail))
+    a.long(0xAF, at + 2); a(0x49, 0xFF); a.long(0xCF, at + 3); a((BNE, fail))
+    a.long(0xAF, at + 2)
+
+
+def put_record(a, at, k1, k2):
+    """Write k1 k2 X ~X at `at` (8-bit)."""
+    a(0xA9, ord(k1)); a.long(0x8F, at)
+    a(0xA9, ord(k2)); a.long(0x8F, at + 1)
+    a(0x8A); a.long(0x8F, at + 2); a(0x49, 0xFF); a.long(0x8F, at + 3)
 
 
 def selector(org, resets, default):
-    """resets: week -> CPU address of its reset code."""
+    """resets: week -> CPU address of its reset code. In order: a week request from the week
+    select (used once); no file: `default`; else the save's week, or when the marker says it is
+    finished the next week, or the furthest week reached if that is later (after a replay).
+    The furthest week is then raised to the week chosen (direct page $00 is scratch: D = 0 at
+    reset, and the reset code clears that RAM)."""
     a = Asm(org)
     a(0x78, 0x38, 0xFB)                       # SEI : SEC : XCE (emulation: 8-bit A, X, Y)
     a(0xA9, 0x00); a.long(0x8F, MINUTE)       # minute 0 until a file is loaded (see CLEAR_MINUTE)
-    a(0xA2, default)                          # LDX #default
-    a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'go'))
-    a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BNE, 'go'))
+    valid(a, REQ, 'R', 'Q', 'noreq')
+    a(0xC9, 0x01, (BCC, 'noreq'), 0xC9, 0x05, (BCS, 'noreq'))
+    a(0xAA, 0xA9, 0x00); a.long(0x8F, REQ)    # TAX : clear the request
+    a((JMP, 'far'))
+    a('noreq:', 0xA2, default)                # LDX #default
+    a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'nofile'))
+    a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BNE, 'nofile'))
     a.long(0xAF, SRAM + 0x414)
-    a(0xC9, 0x01, (BCC, 'go'), 0xC9, 0x05, (BCS, 'go'))
-    a(0xAA)                                   # TAX: the save's week
-    a.long(0xCF, MARK + 2); a((BNE, 'go'))    # finished week = the save's week?
-    a(0xC9, 0x04, (BCS, 'go'))                # week 4 has no next week
-    a.long(0xAF, MARK); a(0xC9, ord('W'), (BNE, 'go'))
-    a.long(0xAF, MARK + 1); a(0xC9, ord('K'), (BNE, 'go'))
-    a.long(0xAF, MARK + 2); a(0x49, 0xFF); a.long(0xCF, MARK + 3); a((BNE, 'go'))
+    a(0xC9, 0x01, (BCC, 'nofile'), 0xC9, 0x05, (BCC, 'file'))
+    a('nofile:', (JMP, 'go'))                 # no file: the default week, furthest unchanged
+    a('file:', 0xAA)                          # TAX: the save's week
+    a.long(0xCF, MARK + 2); a((BNE, 'far'))   # finished week = the save's week?
+    a(0xC9, 0x04, (BCS, 'far'))               # week 4 has no next week
+    valid(a, MARK, 'W', 'K', 'far')
     a(0xE8)                                   # INX: the next week
-    a('go:', 0x8A); a.long(0x8F, WEEK)        # TXA : STA $7FFFF9
+    valid(a, FAR, 'F', 'W', 'far')            # back to the furthest week if that is later
+    a(0xC9, 0x05, (BCS, 'far'))
+    a(0x85, 0x00, 0xE4, 0x00, (BCS, 'far'), 0xA6, 0x00)   # STA $00 : CPX $00 : BCS : LDX $00
+    a('far:')                                 # furthest = max(furthest, X)
+    valid(a, FAR, 'F', 'W', 'setfar')
+    a(0xC9, 0x05, (BCS, 'setfar'))
+    a(0x85, 0x00, 0xE4, 0x00, (BCC, 'go'))    # X < furthest: keep it
+    a('setfar:')
+    put_record(a, FAR, 'F', 'W')
+    a('go:', 0x8A); a.long(0x8F, WEEK)       # TXA : STA $7FFFF9
     for w, t in sorted(resets.items()):
         if w != default:
             a(0xC9, w, (BNE, f'n{w}')); a.long(0x5C, t); a(f'n{w}:')
@@ -192,8 +220,9 @@ ERASE = rb'\x9f\x00\x60\xa0\xca\xca\xe0\x00\x00\xd0\xf5\x5c(...)'
 def erase_stub(org, back, leave):
     a = Asm(org)
     a(0xE2, 0x30, 0xA9, 0x00)                 # SEP #$30 : LDA #0
-    for k in range(4):
-        a.long(0x8F, MARK + k)
+    for at in (MARK, REQ, FAR):               # marker, week request, furthest week
+        for k in range(4):
+            a.long(0x8F, at + k)
     a.long(0xAF, WEEK); a(0xC9, 0x01, (BEQ, 'stay'))
     a.long(0x5C, leave)
     a('stay:', 0xC2, 0x30); a.long(0x5C, back)   # REP #$30 : JML (as replaced)
@@ -215,6 +244,110 @@ def autosave_stub(org):
     a.long(0xAF, MINUTE); a(0x6B)                                 # LDA $7FFFFF : RTL
     a('none:', 0xA9, 0x00, 0x00, 0x6B)                             # LDA #$0000 : RTL
     return a.done()
+
+# Week select. On the file menu, START with Select held (cursor on START, or on the new-file
+# menu) opens a list of the four weeks in the menu box; Up/Down choose, START or A confirm,
+# B goes back. Confirming stores a request (REQ) and restarts: the selector runs that week,
+# whose file screen loads the file (a save from another week keeps its progress) or, with no
+# file, starts a new game there. The menu's 32x32 tilemap is built at $7F:0000 and uploaded
+# every frame by $A4:8800 (DMA of $800 bytes to VRAM $0000); its font: digits at $01-$0A,
+# A B C E G I K L M N O P R S T U W Y at $18-$29, V D F X at $33-$36, the cursor $14-$17
+# (2x2), the box sides $30. NMI is off in the menu; it waits on $4212 itself.
+LABEL = 'DAY'                              # what the list calls a week (the game says "today")
+FONT = {**{c: 0x18 + i for i, c in enumerate('ABCEGIKLMNOPRSTUWY')},
+        **{c: 0x33 + i for i, c in enumerate('VDFX')}, ' ': 0x00}
+ROW0, ROWS = 15, 8                         # list rows 15, 17, 19, 21 (the cursor takes 2 rows)
+COL = 16                                   # text column (as START); the cursor at 13-14
+MENU_HOOK = 0x8A43                         # saved file: START, after its sound (7 NOPs)
+MENU_BACK, MENU_LOOP = 0x8A4A, 0x899E      # ... the original continuation, the menu loop
+NEW_HOOK = 0x8610                          # new file (BOY / GIRL): START (8 NOPs)
+NEW_BACK, NEW_LOOP = 0x8618, 0x8569
+
+
+def week_ui(org, leave):
+    """JSL with any mode. Returns (RTL, menu redrawn) if B is pressed; otherwise restarts."""
+    a = Asm(org)
+    cur, old, new = VARS + 0x200, VARS + 0x202, VARS + 0x204
+    base = 0x7F0000 + ROW0 * 64
+    a(0x08, 0xE2, 0x20, 0xC2, 0x10)            # PHP : SEP #$20 : REP #$10
+    a(0xA2, 0xFF, 0x01)                        # LDX #$01FF: save the rows, then clear them
+    a('sv:'); a.long(0xBF, base); a.long(0x9F, VARS); a(0xA9, 0x00); a.long(0x9F, base)
+    a(0xCA, (BPL, 'sv'))
+    for r in range(ROWS):                      # the box's sides
+        a(0xA9, 0x30); a.long(0x8F, base + r * 64 + 2 * 2); a.long(0x8F, base + r * 64 + 29 * 2)
+    for k in range(4):
+        for i, c in enumerate(f'{LABEL} {k + 1}'):
+            t = FONT[c] if not c.isdigit() else int(c) + 1
+            if t:
+                a(0xA9, t); a.long(0x8F, base + k * 128 + (COL + i) * 2)
+    a.long(0xAF, WEEK); a(0x3A, 0x29, 0x03); a.long(0x8F, cur)   # cursor on the running week
+    a((JSR, 'cursor'))
+    a(0xC2, 0x20, 0xAD, 0x18, 0x42); a.long(0x8F, old); a(0xE2, 0x20)   # held now: not new
+    a('loop:', (JSR, 'frame'))
+    a.long(0xAF, new + 1); a(0x29, 0x08, (BEQ, 'nup'))           # Up: cursor - 1
+    a(0xA9, 0x00, (JSR, 'curs2')); a.long(0xAF, cur); a(0x3A, (BRA, 'moved'))
+    a('nup:'); a.long(0xAF, new + 1); a(0x29, 0x04, (BEQ, 'ndn'))   # Down: cursor + 1
+    a(0xA9, 0x00, (JSR, 'curs2')); a.long(0xAF, cur); a(0x1A)
+    a('moved:', 0x29, 0x03); a.long(0x8F, cur)
+    a((JSR, 'cursor'), (JSR, 'sound'), (JMP, 'loop'))
+    a('ndn:'); a.long(0xAF, new + 1); a((BPL, 'nb'), (JMP, 'back'))   # B: back to the menu
+    a('nb:', 0x29, 0x10, (BNE, 'go'))                             # Start
+    a.long(0xAF, new); a((BMI, 'go'), (JMP, 'loop'))              # A
+    a('go:')
+    a.long(0xAF, cur); a(0x1A, 0xE2, 0x10, 0xAA)                  # INC : SEP #$10 : TAX (week)
+    put_record(a, REQ, 'R', 'Q')
+    a.long(0x5C, leave)
+    a('back:', 0xA2, 0xFF, 0x01)                                  # restore the rows
+    a('rs:'); a.long(0xBF, VARS); a.long(0x9F, base); a(0xCA, (BPL, 'rs'))
+    a(0x28, 0x6B)                                                 # PLP : RTL
+    # cursor: draw ($14-$17) at the cursor's entry; curs2 with A = 0 erases (A = first tile)
+    a('cursor:', 0xA9, 0x14)
+    a('curs2:', 0x48)                                             # PHA
+    a.long(0xAF, cur); a(0xC2, 0x20, 0x29, 0xFF, 0x00)
+    a(0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A)                   # * 128
+    a(0x69, (ROW0 * 64 + 13 * 2) & 0xFF, (ROW0 * 64 + 13 * 2) >> 8, 0xAA, 0xE2, 0x20)   # (carry clear)
+    a(0x68)                                                       # PLA: first tile or 0
+    for k, off in enumerate((0, 2, 64, 66)):
+        a.long(0x9F, 0x7F0000 + off)
+        if k < 3:
+            a(0xF0, 0x01, 0x1A)                                   # BEQ +1 : INC (0 stays 0)
+    a(0x60)
+    # sound: as $A4:8840 (the menu's cursor sound)
+    a('sound:'); a.long(0xAF, 0x7FFFC3); a((BNE, 'so2'))
+    a(0xA9, 0x20, 0x8D, 0x43, 0x21, 0xA9, 0x01); a.long(0x8F, 0x7FFFC3); a(0x60)
+    a('so2:', 0xA9, 0x60, 0x8D, 0x43, 0x21, 0xA9, 0x00); a.long(0x8F, 0x7FFFC3); a(0x60)
+    # frame: as $A4:8800 and $A4:F000 (upload the tilemap, then read the pad)
+    a('frame:', 0xAD, 0x12, 0x42, (BMI, 'frame'))
+    a('fv:', 0xAD, 0x12, 0x42, (BPL, 'fv'))                       # vblank
+    a('fj:', 0xAD, 0x12, 0x42, 0x4A, (BCC, 'fj'))                 # joypad read starts
+    a('fk:', 0xAD, 0x12, 0x42, 0x4A, (BCS, 'fk'))                 # ... and ends
+    a(0xA9, 0x80, 0x8D, 0x15, 0x21, 0xC2, 0x20, 0x9C, 0x16, 0x21)  # $2115 = $80, $2116 = 0
+    a(0xA9, 0x01, 0x18, 0x8D, 0x00, 0x43)                         # $4300/1 = $01 $18
+    a(0x9C, 0x02, 0x43, 0xA9, 0x00, 0x08, 0x8D, 0x05, 0x43)       # from $0000, $800 bytes
+    a(0xE2, 0x20, 0xA9, 0x7F, 0x8D, 0x04, 0x43, 0xA9, 0x01, 0x8D, 0x0B, 0x42)   # bank $7F, go
+    a(0xC2, 0x20); a.long(0xAF, old); a(0x49, 0xFF, 0xFF, 0x2D, 0x18, 0x42); a.long(0x8F, new)
+    a(0xAD, 0x18, 0x42); a.long(0x8F, old); a(0xE2, 0x20, 0x60)
+    return a.done()
+
+
+def menu_stub(org, ui, back, loop, saved):
+    """START on a file menu: with Select held (and, on the saved-file menu, the cursor on
+    START) open the week select; back to the menu loop if it returns."""
+    a = Asm(org)
+    a(0xE2, 0x30)                             # SEP #$30
+    if saved:
+        a.long(0xAF, 0x7EFFFF); a((BNE, 'normal'))   # cursor on ERASE
+    a.long(0xAF, 0x7E0023); a(0x29, 0x20, (BEQ, 'normal'))   # Select held ($22: $4218 held)
+    a.long(0x22, ui); a.long(0x5C, loop)
+    a('normal:'); a.long(0x5C, back)
+    return a.done()
+
+
+def cpu_of(o):
+    """CPU address of file offset o in the 8 MB image, as the game runs it (weeks' banks at
+    $80-$BF for the first 4 MB, $00-$3F for the second)."""
+    bank = 0x80 | (o >> 16) if o < 0x400000 else (o - 0x400000) >> 16
+    return bank << 16 | (o & 0xFFFF)
 
 
 def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=None):
@@ -253,12 +386,21 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         out[i + 17:i + 21] = b'\x22' + save.to_bytes(3, 'little')   # JSL over LDA $7FFFFF
         n, i = n + 1, out.find(AUTOSAVE, i + 1)
     assert n == weeks, f'autosave found {n} times, not {weeks}'
-    keys = 0
+    keys, copies = 0, set()
     i = out.find(MENU_KEY)
     while i >= 0:
         out[i + 4] = 0x0C
+        if i & 0xFFFF == 0x8577:
+            copies.add(i - 0x8577)
         keys, i = keys + 1, out.find(MENU_KEY, i + 1)
-    assert keys >= 2 and keys % 2 == 0, f'file menu Select checks: {keys}'
+    assert keys >= 2 and keys == 2 * len(copies), f'file menu Select checks: {keys}'
+    ui = put(week_ui, leave)
+    for c in sorted(copies):
+        for hook, n, back, loop, saved in ((MENU_HOOK, 7, MENU_BACK, MENU_LOOP, True),
+                                           (NEW_HOOK, 8, NEW_BACK, NEW_LOOP, False)):
+            assert bytes(out[c + hook:c + hook + n]) == b'\xea' * n, f'menu copy {c:06X}: {hook:04X}'
+            stub = put(menu_stub, ui, cpu_of(c + back), cpu_of(c + loop), saved)
+            out[c + hook:c + hook + 4] = b'\x5c' + stub.to_bytes(3, 'little')
     erases = list(re.finditer(ERASE, out, re.S))
     assert erases, 'erase not found'
     for m in erases:
@@ -266,7 +408,7 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         stub = put(erase_stub, back, leave)
         out[m.start(1):m.start(1) + 3] = stub.to_bytes(3, 'little')
     return {'select': sel, 'nmi': nmi, 'irq': irq, 'end': end, 'restart': leave, 'week_end': wend, 'autosave': save,
-            'menus': keys, 'erases': len(erases)}
+            'week_select': ui, 'menus': len(copies), 'erases': len(erases)}
 
 
 def selector_fixed(org, target, week):

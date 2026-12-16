@@ -807,14 +807,58 @@ The user found the automatic week change working well and asked for five changes
   file screen offers START on the empty file and starts the game directly (no BOY / GIRL
   menu), as in the originals.
 
+## 5p. Day select (2026-12-15)
+
+The user's choices: hold Select while pressing START on the file menu; a list in the menu box;
+any week for any file (an empty file starts a new game in that week); when a replayed earlier
+week ends, the file returns to the furthest week it had reached. Automatic progression stays
+the intended way to play.
+
+**Words.** The game never says "week". The dialogue and the broadcast subtitles treat each
+broadcast as one day ("will you continue collecting the remaining tablets today?", "another day
+of bad weather", "only one a day", "there's no time left for today"); the witch's announcement
+of the next broadcast says "Chapter 2 / April 6 (Monday) 7 PM"; the results screen says
+"RESULTS 2" and the HUD clock "02:55", numbers only. So the list says **DAY 1-4** (`LABEL` in `tools/weekswitch.py`; WEEK would also fit,
+CHAPTER would not: there is no H). Font tiles: digits `$01-$0A`; A B C E G I K L M N O P R S T
+U W Y at `$18-$29`; V D F X at `$33-$36`; `:` `$2A`; the cursor `$14-$17`. The subtitles are
+tile words in bank `$B8` (letter, attribute `$24`).
+
+**How it works** (`tools/weekswitch.py`):
+
+- **Save RAM records** (in `$0F00-$1FFF`, unused by the game): `$1FF4` week request
+  `'R' 'Q' week ~week`, used once by the selector; `$1FF8` furthest week `'F' 'W' week ~week`;
+  `$1C00-$1E05` the list's scratch (saved menu rows, cursor, pad). ERASE clears the marker, the
+  request and the furthest week.
+- **Selector:** a valid request wins (and is cleared). Otherwise: no file, week 1; the save's
+  week; if the marker says that week is finished, the next week, or the furthest week if that
+  is later. Then the furthest week is raised to the week chosen.
+- **Menus:** the saved-file menu's START (`$A4:8A43`, 7 NOPs after its sound) and the new-file
+  menu's START (`$A4:8610`, 8 NOPs) jump to a stub per menu copy: with Select held (`$23`
+  bit 5, the held pad) and, on the saved-file menu, the cursor on START, it calls the list.
+- **The list** saves menu rows 15-22 of the tilemap at `$7F:0000`, draws DAY 1-4 on rows 15,
+  17, 19, 21 with the cursor on the running week, and runs its own frame loop as the menu's
+  `$A4:8800`/`$F000` do (upload the tilemap by DMA in vblank, read the pad). Up/Down move
+  (with the menu's cursor sound), START or A confirm: the request is stored and the game
+  restarts (the end picture's fade and reset). B restores the rows and returns to the menu.
+
+**Drawback (documented for the player in README.md):** going back to the furthest week goes
+through the game's own "save from another week" path, so that week starts again from its
+beginning: its clock and per-week state reset; items, hearts and rupees are kept. Time already
+spent in it is lost. Picking the week the file is on reloads it where it was.
+
+Tested (Mesen, copies of the user's saves): the week 3 file opened the list (screenshot), Up
+moved the cursor, B restored START/ERASE, DAY 1 restarted into week 1, which loaded the file
+with its progress (12 hearts, rupees) and saved it as week 1. In the quick-end build, that
+replay of week 1 ended and the game went back to week 3, which loaded the file (progress kept).
+An empty save on the BOY/GIRL menu: DAY 3 started a new game in week 3. The `--boot N` test
+builds ignore requests (they always start week N).
+
 ## 5. Next steps
 
-1. **Week select** (hold Select when starting a game) and earlier-week saves: how a file
-   replays a week it has reached. Details to decide with the user.
-2. **Remaining hook blockers** (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data,
+1. **Remaining hook blockers** (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data,
    the `$8E` sheet table), to free windows for the Master Quest rooms and other additions.
-3. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
-4. **Features:** Master Quest per file, mascots, translations (the flute line), more save
+2. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
+3. **Features:** Master Quest per file, mascots, translations (the flute line), more save
    slots.
 
 ## 6. Design decisions for later
@@ -826,8 +870,8 @@ The user found the automatic week change working well and asked for five changes
   the save's week and two other identifiers with the running week, and if they differ it runs
   a "new week" path that resets per-week state and keeps progress. A hidden chapter select
   (a button combination on the file screen) lets a file replay any week it has reached,
-  because weeks are timed and some things can be missed. Progression is built (section 5n);
-  the chapter select is not. Weeks end only when the clock runs out (dying returns to the
+  because weeks are timed and some things can be missed. Both are built (sections 5n-5p):
+  the select is held Select + START on the file menu, labelled DAY. Weeks end only when the clock runs out (dying returns to the
   week's start), and the ending then plays as usual; week 4 also has a failure ending if the
   final boss isn't beaten.
 - **More save slots.** AST keeps one file (one `$500`-byte block, plus what looks like a
