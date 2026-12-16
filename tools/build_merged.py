@@ -969,6 +969,8 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
 
 
 FASTROM = True                                              # main --slow-rom turns it off
+WITCH_MSG = 235                                             # weeks 1-3: the witch's line before the results
+WITCH_LINE = "There's still a long way to go.\nCome back soon! Heeheehee."
 QUICK = False                                               # main --quick-end
 BOOT = None                                                 # main --boot: always start that week
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
@@ -1239,9 +1241,26 @@ def build(W4, lows, hooked, pack):
         resets[W.week], nmis[W.week], irqs[W.week] = (W.address(a) for a in (0x808000, 0x80814A, 0x80835D))
     ends = [W.file_offset(D.lorom_pc(WS.END_SITE)) for W in lows]
     default = 1 if any(W.week == 1 for W in lows) else (lows[0].week if lows else 4)
-    ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, BOOT)
-    print('week switch: ' + ' '.join(f'{k} ${v:06X}' for k, v in ws.items())
+    ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, len(lows) + 1, BOOT)
+    print('week switch: ' + ' '.join(f'{k} ${v:06X}' if v > 255 else f'{k} {v}' for k, v in ws.items())
           + (f'; always boots week {BOOT}' if BOOT else f'; new game: week {default}'))
+    # the witch's line at the end of weeks 1-3 (tools/text.py)
+    import text as TX
+    done = set()
+    for W in lows:
+        base0, fe = D.lorom_pc(0xBC8000), W.rom[D.lorom_pc(0x9CC016):D.lorom_pc(0x9CC016) + 0x101]
+        starts = TX.messages(bytes(W.rom[base0:base0 + 0x8000]), fe)
+        old = bytes(W.rom[base0 + starts[WITCH_MSG]:base0 + starts[WITCH_MSG + 1]])
+        assert old.startswith(TX.encode("There's still a long way to go.")), f'week {W.week}: message {WITCH_MSG}'
+        i = out.find(old)
+        while i >= 0:
+            base = i - starts[WITCH_MSG]
+            if base not in done:
+                TX.replace_message(out, base, fe, old, TX.encode(WITCH_LINE) + bytes([TX.EOM]))
+                done.add(base)
+            i = out.find(old, i + 1)
+    assert done or not lows, "the witch's message was not found"
+    print(f"witch's line replaced in {len(done)} text bank(s)")
     if QUICK:
         cpu, n = WS.quick_end(out, alloc_ws, len(lows) + 1)
         print(f'quick end (testing): clock to minute $37 at its first tick, {n} sites, stub ${cpu:06X}')

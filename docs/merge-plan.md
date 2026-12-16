@@ -709,8 +709,7 @@ original exactly, so they are the games' own behavior:
   same room above the top wall, at `$07C0,$04C0`. Once the camera is close enough it is active
   and fires (sprite `$55`) every ~130 frames, off screen. Same frames in the original.
 - **Week 2: the witch's text before the results screen seems to start with a space or
-  indent.** Not checked yet; compare with the original, and see the end-of-week witch scene in
-  section 6.
+  indent.** Not seen in screenshots; the message was replaced (section 5o).
 - Week 2's busy rooms and the boss felt better with the FastROM build; week 2's ending
   slideshow, rooms and minigame looked right; no issues found in week 3.
 
@@ -770,15 +769,53 @@ title, file and ending screens: weeks 1 to 2 to 3, 2 to 3 to 4, and 3 to 4 to we
 time-out ending each ran through. Timed events set for earlier minutes are skipped in this
 build.
 
+## 5o. Week change follow-ups from play testing (2026-12-15)
+
+The user found the automatic week change working well and asked for five changes.
+
+- **The witch's line** (weeks 1-3, before the results) now reads "There's still a long way to
+  go. / Come back soon! Heeheehee." It was "...Don't forget to migrate your sram file.
+  Heeheehee." and, after a button, a second page with a translators' note giving the original
+  line ("Don't forget to tune in to our next broadcast"). It is message 235 of 364 in the
+  dialogue text (`$BC:CC61`, one copy shared by weeks 1-3). The text is indexed at boot by
+  `$9C:C097`, which stops when a message ends exactly at `$BC:FE5F`, so the later messages move
+  up and one message of spaces fills the end (`tools/text.py`; its index entry at `$7F:749A`
+  is touched by nothing else). The font: `$42` is a comma, `$3E` an exclamation mark.
+  The week 2 "leading space" the user saw was not visible in screenshots of the old or new
+  text.
+- **The finish marker is written at the week-end save** (`$80:F930`: minute `$38` stores
+  minute 6 for the next week), on the first frame of the ending, in every week. A reset during
+  the ending, the results or the end picture now leads to the next week (tested: week 2, reset
+  300 frames into the ending, came back in week 3).
+- **Empty hearts after a reset.** The autosave (`$80:F760`) copies health and other values to
+  save RAM at the start of each minute from minute 7. The reset code starts a minute
+  (`$7FFFFA` = `$0E10`); the minute itself is set to 6 there only when `$7FFFEC` is nonzero.
+  When the minute was 7 or more at a reset, the autosave ran on the title screen after the
+  game had cleared its RAM and stored 0 health over the file. The quick-end build always did
+  it (its stub raised the minute during the reset code), which is what the user saw; normal
+  play could hit it too. Now the autosave's read of the minute (`$80:F771`) gives 0 while no
+  file is loaded (max health `$7EF36E` = 0), and the selector clears the minute at reset.
+  Tested: health kept across resets in week 2 (quick build) and week 3.
+- **File menus move with Up or Down** instead of Select (`$A4:8577` new file: BOY / GIRL,
+  shown only when save RAM holds no file at all; `$A4:89AC` saved file: START / ERASE). With
+  two entries either key toggles. Select is free for the week select.
+- **A new game starts in week 1.** ERASE (`$A4:8A40`) clears save RAM `$0002-$1001` and returns
+  to the file screen. It now also clears the finish marker, and outside week 1 it fades out
+  and restarts (the end picture's restart code, `restart` in `tools/weekswitch.py`); with no
+  file the selector picks week 1. A loaded file already runs its own week. Tested: ERASE in
+  week 3 restarted into week 1, where START began a new game saved as week 1. After ERASE the
+  file screen offers START on the empty file and starts the game directly (no BOY / GIRL
+  menu), as in the originals.
+
 ## 5. Next steps
 
-1. **Chapter select and earlier-week saves** (discussion deferred by the user): how a file
-   replays a week it has reached. The selector at reset is where a choice would go.
+1. **Week select** (hold Select when starting a game) and earlier-week saves: how a file
+   replays a week it has reached. Details to decide with the user.
 2. **Remaining hook blockers** (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data,
    the `$8E` sheet table), to free windows for the Master Quest rooms and other additions.
 3. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
-4. **Features:** Master Quest per file, mascots, translations (the flute line, the witch's
-   end-of-week message, which still says to copy the save), more save slots.
+4. **Features:** Master Quest per file, mascots, translations (the flute line), more save
+   slots.
 
 ## 6. Design decisions for later
 
@@ -800,11 +837,6 @@ build.
 - **Slideshow character.** Some slides are nearly the same each week except for which of the
   two player characters (boy or girl) appears. The merged ROM could pick boy or girl slides at
   random each time.
-- **End-of-week witch scene.** At the end of each week, the witch tells the player to copy the
-  save data for the next week. In the merged ROM the save is already shared, so the message no
-  longer fits. The scene also has a display fault from the translation: some old text shows
-  through under the English. Options: replace the message (for example "Week 2 begins…"),
-  skip the scene, or keep it with the text fixed. The scene runs in the game engine (the
-  witch's idle animation plays), so it isn't the full-screen picture in `$B2`/`$B3`. The
-  leftover text is more likely a dialogue box or the broadcast subtitles drawn over another
-  layer. Check with screenshots in each week.
+- **End-of-week witch scene.** Done (section 5o): the message is now "There's still a long
+  way to go. / Come back soon! Heeheehee." An earlier note said some old text showed through
+  under the English; screenshots of weeks 1 and 2 (old and new text) show none.
