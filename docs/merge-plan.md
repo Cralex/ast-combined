@@ -853,6 +853,43 @@ replay of week 1 ended and the game went back to week 3, which loaded the file (
 An empty save on the BOY/GIRL menu: DAY 3 started a new game in week 3. The `--boot N` test
 builds ignore requests (they always start week N).
 
+## 5q. Straight into play (2026-12-15)
+
+The user wants the weeks to feel like one game: picking a day, or starting a new game after
+ERASE, should go straight into play, with no second title screen and menu. Also: the day
+select only with a save; ERASE erases at once (no restart); the START sound on every opening
+of the list.
+
+- **Restart into play.** Choosing another week than the running one (day select, or a new
+  game outside week 1) stores a request and restarts as before; the selector, using the
+  request, writes `'A' 'S' week ~week` at save RAM `$1E08` (cleared on every other boot).
+  With it, the intro slideshow is skipped: `$82:816A` (`JML $A8:8000`, after `JSL $8EA7B0`;
+  one copy per week, the JSL relocated in the low weeks) goes where the intro ends (`LDA #$81 :
+  STA $4200 : JML` to the message index, as `$A8:8676` does). The title module then runs its
+  remaining steps and the file screen (which checks the save and, for a save from another
+  week, restores it with progress kept); its jump to the menu (`$A4:8000`, per copy) runs the
+  menu's START action (`$A4:8B00`) at once, with the file's boy/girl byte (`$001C`, kept at
+  `$1E0D` across the restart) and `$04FA` = 1. About 7 seconds of black screen (the reset,
+  the sound driver and graphics loads, the file load), then the game's own circle wipe.
+- **The running week** (day select on the current day, or a new game on week 1) starts at
+  once through the game's own START.
+- **A save** is the file's identifiers (`$0412/$0413` = `$55`, written when a game starts), or
+  a file just made on the BOY / GIRL menu (`$1E0C` = 1, set by that menu's START, cleared at
+  reset and by ERASE). The day select opens only then.
+- **ERASE** erases and returns to the menu as in the originals (plus clearing the marker,
+  request, furthest week and these flags). The menu shows BOY / GIRL again; START there makes
+  the file and shows START / ERASE; START then begins the new game (on week 1, through the
+  restart if needed).
+- **START sound.** The menu's START writes `$2C` to sound port 2, and the driver reacts only
+  to a change: after B the port kept `$2C`, so the second START was silent. B now writes `$00`.
+- `--boot N` builds never restart (they start the running week as the originals do).
+
+Tested (Mesen): the user's original week 3 save: list, B, list again (`$2C` both times), DAY 2:
+black, then week 2 in play with the file's progress (12 hearts), saved as week 2. A blank save:
+GIRL, START, Select+START, DAY 2: a new game in week 2 as the girl. The week 3 save: ERASE,
+BOY/GIRL START, START: a new game in week 1 in play. A normal START in the merged week 3 and
+the original week 3 shows the same frames.
+
 ## 5. Next steps
 
 1. **Remaining hook blockers** (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data,

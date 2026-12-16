@@ -12,8 +12,9 @@ All in free space in week 4's banks (fast ROM); see docs/merge-plan.md 5n-5p.
   for a button, fades the picture and music, returns the sound driver to its IPL loader and
   resets into the selector. The next week loads the file through the game's own path for a
   save from another week (progress kept).
-- The autosave waits for a loaded file, the file menus move on Up/Down, ERASE restarts into
-  week 1, and Select + START on the file menu opens the day select.
+- The autosave waits for a loaded file and the file menus move on Up/Down. Select + START on
+  the file menu (with a save) opens the day select; choosing another week, or a new game
+  outside week 1, restarts straight into play in that week (intro and menu skipped).
 """
 
 SRAM = 0xA06000          # save RAM offset 0 in the merged image ($70:0000 in the originals)
@@ -21,6 +22,10 @@ MARK = SRAM + 0x1FF0     # save RAM $0F00-$1FFF: never used by any week ($0A00-$
 REQ = SRAM + 0x1FF4      # week request from the week select: 'R' 'Q' week ~week (one shot)
 FAR = SRAM + 0x1FF8      # furthest week the file has reached: 'F' 'W' week ~week
 VARS = SRAM + 0x1C00     # week select: $1C00-$1DFF saved menu rows, $1E00 cursor, $1E02/4 pad
+AUTO = SRAM + 0x1E08     # 'A' 'S' week ~week: this boot came from a request, go straight into play
+NEWF = SRAM + 0x1E0C     # 1: a file was just made on the BOY / GIRL menu (cleared at reset)
+GEN = SRAM + 0x1E0D      # the file's boy/girl byte ($001C), kept across a restart
+PICK = SRAM + 0x1E0E     # the week select's result: 0 = back, else the week
 WEEK = 0x7FFFF9
 MINUTE = 0x7FFFFF        # the clock's minute; $7FFFFA counts the frames left in it
 # CLEAR_MINUTE: the autosave ($80:F760) runs at the start of every minute once the minute is 7
@@ -94,11 +99,14 @@ def selector(org, resets, default):
     a = Asm(org)
     a(0x78, 0x38, 0xFB)                       # SEI : SEC : XCE (emulation: 8-bit A, X, Y)
     a(0xA9, 0x00); a.long(0x8F, MINUTE)       # minute 0 until a file is loaded (see CLEAR_MINUTE)
+    a.long(0x8F, NEWF)
     valid(a, REQ, 'R', 'Q', 'noreq')
     a(0xC9, 0x01, (BCC, 'noreq'), 0xC9, 0x05, (BCS, 'noreq'))
     a(0xAA, 0xA9, 0x00); a.long(0x8F, REQ)    # TAX : clear the request
+    put_record(a, AUTO, 'A', 'S')             # ... and go straight into play
     a((JMP, 'far'))
-    a('noreq:', 0xA2, default)                # LDX #default
+    a('noreq:', 0xA9, 0x00); a.long(0x8F, AUTO)
+    a(0xA2, default)                          # LDX #default
     a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'nofile'))
     a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BNE, 'nofile'))
     a.long(0xAF, SRAM + 0x414)
@@ -212,20 +220,19 @@ def week_end_stub(org):
 MENU_KEY = bytes.fromhex('ad2100292000d00280e8')
 
 # ERASE ($A4:8A40 with the cursor on it) clears save RAM $0002-$1001 and returns to the file
-# screen (JML $8C:E75A). The stub also clears the finish marker; outside week 1 it then
-# restarts, and with no file the selector starts week 1, where a new game begins.
+# screen (JML $8C:E75A). The stub also clears the finish marker, the week request, the
+# furthest week and the just-made flag. A new game after it starts on week 1 (menu_stub).
 ERASE = rb'\x9f\x00\x60\xa0\xca\xca\xe0\x00\x00\xd0\xf5\x5c(...)'
 
 
-def erase_stub(org, back, leave):
+def erase_stub(org, back):
     a = Asm(org)
     a(0xE2, 0x30, 0xA9, 0x00)                 # SEP #$30 : LDA #0
-    for at in (MARK, REQ, FAR):               # marker, week request, furthest week
+    for at in (MARK, REQ, FAR, AUTO):
         for k in range(4):
             a.long(0x8F, at + k)
-    a.long(0xAF, WEEK); a(0xC9, 0x01, (BEQ, 'stay'))
-    a.long(0x5C, leave)
-    a('stay:', 0xC2, 0x30); a.long(0x5C, back)   # REP #$30 : JML (as replaced)
+    a.long(0x8F, NEWF)
+    a(0xC2, 0x30); a.long(0x5C, back)         # REP #$30 : JML (as replaced)
     return a.done()
 
 
@@ -264,8 +271,8 @@ NEW_HOOK = 0x8610                          # new file (BOY / GIRL): START (8 NOP
 NEW_BACK, NEW_LOOP = 0x8618, 0x8569
 
 
-def week_ui(org, leave):
-    """JSL with any mode. Returns (RTL, menu redrawn) if B is pressed; otherwise restarts."""
+def week_ui(org):
+    """JSL with any mode. Returns with PICK = the week chosen, or 0 (menu redrawn) after B."""
     a = Asm(org)
     cur, old, new = VARS + 0x200, VARS + 0x202, VARS + 0x204
     base = 0x7F0000 + ROW0 * 64
@@ -294,11 +301,11 @@ def week_ui(org, leave):
     a('nb:', 0x29, 0x10, (BNE, 'go'))                             # Start
     a.long(0xAF, new); a((BMI, 'go'), (JMP, 'loop'))              # A
     a('go:')
-    a.long(0xAF, cur); a(0x1A, 0xE2, 0x10, 0xAA)                  # INC : SEP #$10 : TAX (week)
-    put_record(a, REQ, 'R', 'Q')
-    a.long(0x5C, leave)
+    a.long(0xAF, cur); a(0x1A); a.long(0x8F, PICK); a(0x28, 0x6B)   # PICK = cursor + 1 : PLP : RTL
     a('back:', 0xA2, 0xFF, 0x01)                                  # restore the rows
     a('rs:'); a.long(0xBF, VARS); a.long(0x9F, base); a(0xCA, (BPL, 'rs'))
+    # the START sound ($2C to port 2) plays again only if the port changes first
+    a(0xA9, 0x00, 0x8D, 0x42, 0x21); a.long(0x8F, PICK)
     a(0x28, 0x6B)                                                 # PLP : RTL
     # cursor: draw ($14-$17) at the cursor's entry; curs2 with A = 0 erases (A = first tile)
     a('cursor:', 0xA9, 0x14)
@@ -330,16 +337,81 @@ def week_ui(org, leave):
     return a.done()
 
 
-def menu_stub(org, ui, back, loop, saved):
-    """START on a file menu: with Select held (and, on the saved-file menu, the cursor on
-    START) open the week select; back to the menu loop if it returns."""
+def menu_stub(org, ui, back, loop, leave, switch):
+    """START on the saved-file menu (cursor on START). A save means the file's identifiers
+    ($0412/$0413 = $55, written when a game starts) or a file just made on BOY / GIRL.
+    - Select held and a save: the week select. The running week starts at once; another week
+      restarts straight into play there (request + AUTO).
+    - No save (a new game) outside week 1: restart straight into play on week 1.
+    - Otherwise: the game's own START. `switch` False (--boot builds): never restart."""
     a = Asm(org)
     a(0xE2, 0x30)                             # SEP #$30
-    if saved:
-        a.long(0xAF, 0x7EFFFF); a((BNE, 'normal'))   # cursor on ERASE
-    a.long(0xAF, 0x7E0023); a(0x29, 0x20, (BEQ, 'normal'))   # Select held ($22: $4218 held)
-    a.long(0x22, ui); a.long(0x5C, loop)
+    a.long(0xAF, 0x7EFFFF); a((BNE, 'normal'))   # cursor on ERASE
+    a(0xA2, 0x01)                             # X = 1: a save
+    a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'nosave'))
+    a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BEQ, 'saved'))
+    a('nosave:'); a.long(0xAF, NEWF); a(0xAA)  # X = 1 only if just made (shortcut allowed)
+    a(0xA0, 0x00, (BRA, 'sel'))               # Y = 0: no save (a new game)
+    a('saved:', 0xA0, 0x01)
+    a('sel:'); a.long(0xAF, 0x7E0023); a(0x29, 0x20, (BEQ, 'plain'))   # Select held? ($23: held)
+    a(0x8A, (BEQ, 'plain'))                   # not allowed without a save
+    a.long(0x22, ui); a.long(0xAF, PICK); a((BNE, 'picked'))
+    a.long(0x5C, loop)                        # B: back to the menu loop
+    a('picked:'); a.long(0xCF, WEEK); a((BEQ, 'normal'))   # the running week: start now
+    a((BRA, 'go'))
+    a('plain:', 0x98, (BNE, 'normal'))        # a save: the game's own START
+    a.long(0xAF, WEEK); a(0xC9, 0x01, (BEQ, 'normal'))     # new game on week 1: here
+    a(0xA9, 0x01)
+    a('go:')
+    if switch:
+        a(0xAA); put_record(a, REQ, 'R', 'Q')
+        a.long(0xAF, SRAM + 0x1C); a.long(0x8F, GEN)        # the file's boy/girl
+        a.long(0x5C, leave)
     a('normal:'); a.long(0x5C, back)
+    return a.done()
+
+
+def new_stub(org, back):
+    """START on the BOY / GIRL menu: the file it makes counts as a save for the week select."""
+    a = Asm(org)
+    a(0xE2, 0x30, 0xA9, 0x01); a.long(0x8F, NEWF); a.long(0x5C, back)
+    return a.done()
+
+
+# Straight into play after a restart that a request asked for (AUTO = the running week):
+# - the intro slideshow is skipped: $82:816A (JML $A8:8000, one copy per week) goes where the
+#   intro ends (PLA : PLP : LDA #$81 : STA $4200 : JML, to the message index);
+# - the file menu ($A4:8000 per copy, entered from the file screen once the save is checked)
+#   is skipped: the game's START action ($A4:8B00) runs at once, with the file's boy/girl
+#   byte as it was before the restart.
+INTRO = rb'\x22\xb0\xa7.\x5c\x00\x80\xa8'      # $82:8166: JSL $8EA7B0 (bank relocated) : JML $A88000
+MENU_ENTRY = bytes.fromhex('9c1042eaeae230')  # $A4:8000: STZ $4210 : NOP : NOP : SEP #$30
+MENU_START = 0x8B00
+
+
+def is_auto(a, fail):
+    valid(a, AUTO, 'A', 'S', fail)
+    a.long(0xCF, WEEK); a((BNE, fail))
+
+
+def intro_stub(org, intro, done):
+    a = Asm(org)
+    a(0xE2, 0x30)
+    is_auto(a, 'intro')
+    a(0xA9, 0x81, 0x8D, 0x00, 0x42); a.long(0x5C, done)
+    a('intro:'); a.long(0x5C, intro)
+    return a.done()
+
+
+def entry_stub(org, start, back):
+    a = Asm(org)
+    a(0x9C, 0x10, 0x42, 0xE2, 0x30)           # STZ $4210 (as replaced) : SEP #$30
+    is_auto(a, 'menu')
+    a(0xA9, 0x00); a.long(0x8F, AUTO)         # used once
+    a.long(0xAF, GEN); a.long(0x8F, SRAM + 0x1C)
+    a(0xA9, 0x01); a.long(0x8F, SRAM + 0x4FA)   # a file (as the menu's BOY / GIRL START sets)
+    a.long(0x5C, start)
+    a('menu:'); a.long(0x5C, back)
     return a.done()
 
 
@@ -394,18 +466,32 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
             copies.add(i - 0x8577)
         keys, i = keys + 1, out.find(MENU_KEY, i + 1)
     assert keys >= 2 and keys == 2 * len(copies), f'file menu Select checks: {keys}'
-    ui = put(week_ui, leave)
+    ui = put(week_ui)
     for c in sorted(copies):
-        for hook, n, back, loop, saved in ((MENU_HOOK, 7, MENU_BACK, MENU_LOOP, True),
-                                           (NEW_HOOK, 8, NEW_BACK, NEW_LOOP, False)):
-            assert bytes(out[c + hook:c + hook + n]) == b'\xea' * n, f'menu copy {c:06X}: {hook:04X}'
-            stub = put(menu_stub, ui, cpu_of(c + back), cpu_of(c + loop), saved)
-            out[c + hook:c + hook + 4] = b'\x5c' + stub.to_bytes(3, 'little')
+        assert bytes(out[c + MENU_HOOK:c + MENU_HOOK + 7]) == b'\xea' * 7, f'menu copy {c:06X}'
+        assert bytes(out[c + NEW_HOOK:c + NEW_HOOK + 8]) == b'\xea' * 8, f'menu copy {c:06X}'
+        assert bytes(out[c + 0x8000:c + 0x8007]) == MENU_ENTRY, f'menu copy {c:06X}: entry'
+        stub = put(menu_stub, ui, cpu_of(c + MENU_BACK), cpu_of(c + MENU_LOOP), leave, not fixed)
+        out[c + MENU_HOOK:c + MENU_HOOK + 4] = b'\x5c' + stub.to_bytes(3, 'little')
+        stub = put(new_stub, cpu_of(c + NEW_BACK))
+        out[c + NEW_HOOK:c + NEW_HOOK + 4] = b'\x5c' + stub.to_bytes(3, 'little')
+        stub = put(entry_stub, cpu_of(c + MENU_START), cpu_of(c + 0x8005))
+        out[c + 0x8000:c + 0x8004] = b'\x5c' + stub.to_bytes(3, 'little')
+    import fastrom
+    intros = [m.start() for m in re.finditer(INTRO, out, re.S)]
+    intros = [i for i in intros if i & 0xFFFF == 0x8166]   # (a stray copy at $A2:8166 is reused later)
+    assert len(intros) >= weeks, f'intro jump: {[hex(i) for i in intros]}'
+    r = out.find(fastrom.RETURN)
+    assert r >= 0 and out.find(fastrom.RETURN, r + 1) < 0, 'intro return'
+    done = int.from_bytes(out[r + len(fastrom.RETURN):r + len(fastrom.RETURN) + 3], 'little')
+    stub = put(intro_stub, 0xA88000, done)
+    for i in intros:
+        out[i + 5:i + 8] = stub.to_bytes(3, 'little')
     erases = list(re.finditer(ERASE, out, re.S))
     assert erases, 'erase not found'
     for m in erases:
         back = int.from_bytes(m.group(1), 'little')
-        stub = put(erase_stub, back, leave)
+        stub = put(erase_stub, back)
         out[m.start(1):m.start(1) + 3] = stub.to_bytes(3, 'little')
     return {'select': sel, 'nmi': nmi, 'irq': irq, 'end': end, 'restart': leave, 'week_end': wend, 'autosave': save,
             'week_select': ui, 'menus': len(copies), 'erases': len(erases)}

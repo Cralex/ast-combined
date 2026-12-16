@@ -16,11 +16,14 @@ one file:
   closing picture, press any button: the picture and music fade out and the next day starts.
   The day counts as finished from the first frame of the ending, so a reset or power-off
   during the ending, the results or the picture also moves on to the next day.
-- **File menu:** Up and Down move the cursor (the originals used Select). ERASE on any day
-  after day 1 restarts the game on day 1, ready for a new game.
-- **Day select (optional):** hold **Select** while pressing **START** on the file menu. A list
-  of days 1-4 appears: Up/Down to choose, START or A to play it, B to go back. Any day can be
-  chosen, with a saved file or without one (an empty file starts a new game on that day).
+- **File menu:** Up and Down move the cursor (the originals used Select). ERASE erases the
+  file. A new game always starts on day 1: START goes straight into play there, whichever
+  day's title screen you came from.
+- **Day select (optional):** with a save (one from earlier play, or one just made on the
+  BOY / GIRL menu), hold **Select** while pressing **START** on the file menu. A list of days
+  1-4 appears: Up/Down to choose, START or A to play it, B to go back. The chosen day starts
+  right away (another day than the current one after a few seconds of black screen while it
+  loads), so there's no title screen or menu in between.
   - Playing an earlier day with your file keeps everything you have. When that day ends, the
     file returns to the furthest day it had reached.
   - **Drawback:** that furthest day then starts again from its beginning (its clock and the
