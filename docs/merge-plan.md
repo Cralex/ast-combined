@@ -996,6 +996,33 @@ Still blocked, week 3 only: `$8A` (overworld option 2 data at `$8A:91FF`), `$8D`
 text table entry, and `$8D:F015`), `$8E` (the graphics sheet table), `$9C` (data at
 `$9C:D201`).
 
+## 5t. Day change fixes from play testing (2026-12-16)
+
+The user found two ways to lose a day or a file:
+
+1. **A reset during day 1 moved on to day 2.** `$80:F930` runs at every minute: it stores the
+   minute, and from minute `$38` stores 6 for the next week (`LDA #6 : STA $7024FF`, then
+   `STA $7EF4FF`). In week 1 its `BCC` for minutes below `$38` lands on that last
+   `STA $7EF4FF`, which was the one hooked to write the finish marker, so the marker said
+   "day 1 finished" from minute 7 on (weeks 2 and 3 branch past it, week 4 past everything).
+   Earlier reset tests all reset before minute 7. The hook now replaces the save RAM store
+   right after `LDA #6`, which only the minute-`$38` path runs.
+2. **A day select from the menu right after a day change lost the file.** That menu's file
+   screen has moved the file to the backup and cleared the main copy (5r). The selector
+   restored it only on a plain reset; a request (day select) went straight to the requested
+   week, whose file screen copied the empty main copy over the backup. The restore now runs
+   first, for every boot. In the user's case (day 4 for the gloves, then day 1, reset), bug 1
+   sent the reset to day 4, and choosing day 2 on its menu hit bug 2.
+
+Tested (Mesen, a step script driving the menus, day select, play and resets, from a copy of
+`user3.srm`): day 1 replayed past minute 7 and reset comes back to day 1, with no marker
+written; day 4, then day 1 (past minute 7), reset, then day 2: items as in the starting save;
+quick-end build: day 3 ends, day select to day 2 on day 4's menu (main copy cleared at that
+point) keeps the items; day 1 still ends into day 2, with the marker written at minute `$38`;
+a reset on the menu after a day change comes back to that day with the items; a blank save
+starts a new game on day 1. The sweeps don't reach this code; their images (`--boot`) use a
+fixed selector.
+
 ## 5. Next steps
 
 1. **Remaining hook blockers** (week 3: `$8A`, `$8D`, `$8E`, `$9C`), to free windows for the

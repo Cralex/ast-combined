@@ -94,9 +94,10 @@ def put_record(a, at, k1, k2):
 # a week chosen in the week select), it copies the main copy ($0000-$04FF) to the backup
 # ($0500-$09FF), clears the main copy and loads the file from the backup into RAM ($7EF000).
 # The main copy is written again when play starts. Until then the file is only in the backup
-# and in RAM, so the menu looks at RAM. After a reset in that window the file screen would copy
-# the empty main copy over the backup and lose the file, so the selector first copies the
-# backup back to the main copy (the state the file screen saw the first time) and uses its week.
+# and in RAM, so the menu looks at RAM. After a reset in that window, or a restart from the day
+# select on that menu, the file screen would copy the empty main copy over the backup and lose
+# the file, so the selector first copies the backup back to the main copy (the state the file
+# screen saw the first time).
 BACKUP = 0x500
 FILE = 0x7EF000                            # the loaded file in RAM ($7EF412: identifiers)
 
@@ -111,6 +112,18 @@ def selector(org, resets, default):
     a(0x78, 0x38, 0xFB)                       # SEI : SEC : XCE (emulation: 8-bit A, X, Y)
     a(0xA9, 0x00); a.long(0x8F, MINUTE)       # minute 0 until a file is loaded (see CLEAR_MINUTE)
     a.long(0x8F, NEWF)
+    # the file only in the backup (see BACKUP): copy it back first, for a request too
+    a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'bak'))
+    a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BNE, 'bak'))
+    a.long(0xAF, SRAM + 0x414); a(0xC9, 0x01, (BCC, 'bak'), 0xC9, 0x05, (BCC, 'req'))
+    a('bak:'); a.long(0xAF, SRAM + BACKUP + 0x412); a(0xC9, 0x55, (BNE, 'req'))
+    a.long(0xAF, SRAM + BACKUP + 0x413); a(0xC9, 0x55, (BNE, 'req'))
+    a.long(0xAF, SRAM + BACKUP + 0x414); a(0xC9, 0x01, (BCC, 'req'), 0xC9, 0x05, (BCS, 'req'))
+    a(0x18, 0xFB, 0xC2, 0x10, 0xA2, 0x00, 0x00)   # CLC : XCE : REP #$10 : LDX #0
+    a('cp:'); a.long(0xBF, SRAM + BACKUP); a.long(0x9F, SRAM)  # backup -> main, as before the
+    a(0xE8, 0xE0, 0x00, 0x05, (BNE, 'cp'))                      # file screen cleared it
+    a(0xE2, 0x10, 0x38, 0xFB)                 # SEP #$10 : SEC : XCE
+    a('req:')
     valid(a, REQ, 'R', 'Q', 'noreq')
     a(0xC9, 0x01, (BCC, 'noreq'), 0xC9, 0x05, (BCS, 'noreq'))
     a(0xAA, 0xA9, 0x00); a.long(0x8F, REQ)    # TAX : clear the request
@@ -118,20 +131,11 @@ def selector(org, resets, default):
     a((JMP, 'far'))
     a('noreq:', 0xA9, 0x00); a.long(0x8F, AUTO)
     a(0xA2, default)                          # LDX #default
-    for slot in (0, BACKUP):                  # the main copy, else the backup (see BACKUP)
-        nxt = 'nofile' if slot else 'bak'
-        a.long(0xAF, SRAM + slot + 0x412); a(0xC9, 0x55, (BNE, nxt))
-        a.long(0xAF, SRAM + slot + 0x413); a(0xC9, 0x55, (BNE, nxt))
-        a.long(0xAF, SRAM + slot + 0x414)
-        a(0xC9, 0x01, (BCC, nxt), 0xC9, 0x05, (BCC, 'file' if not slot else 'restore'))
-        if not slot:
-            a('bak:')
-    a('nofile:', (JMP, 'go'))                 # no file: the default week, furthest unchanged
-    a('restore:', 0x18, 0xFB, 0xC2, 0x10, 0xA2, 0x00, 0x00)   # CLC : XCE : REP #$10 : LDX #0
-    a('cp:'); a.long(0xBF, SRAM + BACKUP); a.long(0x9F, SRAM)  # backup -> main, as before the
-    a(0xE8, 0xE0, 0x00, 0x05, (BNE, 'cp'))                      # file screen cleared it
-    a(0xE2, 0x10, 0x38, 0xFB)                 # SEP #$10 : SEC : XCE
+    a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'nofile'))
+    a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BNE, 'nofile'))
     a.long(0xAF, SRAM + 0x414)
+    a(0xC9, 0x01, (BCC, 'nofile'), 0xC9, 0x05, (BCC, 'file'))
+    a('nofile:', (JMP, 'go'))                 # no file: the default week, furthest unchanged
     a('file:', 0xAA)                          # TAX: the save's week
     a.long(0xCF, MARK + 2); a((BNE, 'far'))   # finished week = the save's week?
     a(0xC9, 0x04, (BCS, 'far'))               # week 4 has no next week
@@ -222,13 +226,16 @@ def end_screen(org, leave):
 # the next week (to save RAM, then to $7EF4FF) and the ending starts. The finish marker is
 # written there too, so a reset during the ending, the results or the end picture still leads
 # to the next week. One copy per week (one runs in 8-bit mode and goes on to copy $635A).
-WEEK_END = rb'\xa9\x06(?:\x00)?\x8f\xff\x64\xa0(\x8f\xff\xf4\x7e)'
+# The hook replaces the save RAM store right after LDA #6, which only the minute-$38 path runs:
+# $80:F930 runs at every minute, and in week 1 its BCC (minute < $38) lands on the following
+# STA $7EF4FF, so a marker there was written from minute 7 on and a reset moved to the next week.
+WEEK_END = rb'\xa9\x06(?:\x00)?(\x8f\xff\x64\xa0)\x8f\xff\xf4\x7e'
 
 
 def week_end_stub(org):
-    """JSL here instead of STA $7EF4FF: does it, then writes the marker; keeps A and P."""
+    """JSL here instead of STA $A064FF: does it, then writes the marker; keeps A and P."""
     a = Asm(org)
-    a(0x8F, 0xFF, 0xF4, 0x7E)                 # STA $7EF4FF (as replaced)
+    a(0x8F, 0xFF, 0x64, 0xA0)                 # STA $A064FF (as replaced)
     a(0x08, 0xC2, 0x20, 0x48, 0xE2, 0x20)     # PHP : REP #$20 : PHA : SEP #$20
     mark(a)
     a(0xC2, 0x20, 0x68, 0x28, 0x6B)           # REP #$20 : PLA : PLP : RTL
