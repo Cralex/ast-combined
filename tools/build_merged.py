@@ -27,6 +27,13 @@ import hooks as H
 
 ROOT = __file__.rsplit('/', 2)[0]
 SIG = b'\x78\x18\xfb'          # SEI : CLC : XCE at $F000 of every slideshow code bank
+# Code no playthrough ran and the static walk doesn't reach (entered through pointers), checked
+# by hand in all four weeks: SNES address -> M/X flags at entry. Seeding it lets hook_bank hook
+# differences in it instead of treating them as data.
+SEEDS = {
+    0x819B7D: 0,              # LDX #$13F0 : LDA #$000A : JSR $97D2 ... LDA #$xxxx (a pointer into
+                              # $84, which differs) : JSR $CD6B; blocked sharing $81 (9B94)
+}
 
 
 def sram_addr(a):
@@ -75,6 +82,61 @@ def transplant_slide_code(rom, cdl, week):
         print(f'week {week}: slideshow code flags copied from logged copies: {added} bytes')
 
 
+# Messages that differ between weeks in a bank that is otherwise the same, reached only through
+# a pointer table in a bank every low week keeps in its own copy: (table entry, message, new
+# place). The low weeks' message moves to free space at the new place (written in every week,
+# week 4 included, so the bank stays identical), the low weeks' entry points there, and the old
+# place gets week 4's message. Then the bank is shared without hooks.
+# - Item text ($8A:C4A3: pointer from $8D:E02E,X, bank $A3, read until $FF), entry 10: the
+#   glove ("POWER GLOVE." in weeks 1-3, "TITAN'S MITT." in week 4); $A3 is empty from $8D8E.
+MESSAGES = [(0x8DE042, 0xA383A0, 0xA38DA0)]
+
+
+# Graphics blocks a DMA copies to VRAM, differing between weeks in a bank that is otherwise
+# the same: (DMA setup `LDA #$bb18 : LDX #addr`, block, length, new place). Each low week's
+# block moves to free space in a bank it keeps anyway, its DMA setup points there (the build
+# rewrites the DMA bank as usual; the changed instruction is hooked), and the old place gets
+# week 4's block.
+# - The file menu's tiles ($A6:8328: $A6:9000, 4 KB, to VRAM $1000; the box frame differs in
+#   weeks 1-3). $A5 is empty from $8000 to $DFFF in every week; each low week keeps its own
+#   $A5 (the title tiles at $E000 differ), in free space of week 4's banks.
+BLOCKS = [(0xA68328, 0xA69000, 0x1000, 0xA5D000)]
+
+
+def _raw(week):
+    r = open(f'{ROOT}/bszelda_ast{week}.smc', 'rb').read()
+    return r[len(r) % 0x8000:]
+
+
+def move_messages(rom, week):
+    rom = bytearray(rom)
+    r4, low = _raw(4), (rom if week != 4 else _raw(3))
+    for entry, msg, new in MESSAGES:
+        e, m, n = D.lorom_pc(entry), D.lorom_pc(msg), D.lorom_pc(new)
+        assert r4[e:e + 2] == (msg & 0xFFFF).to_bytes(2, 'little'), f'message table at {entry:06X}'
+        text = bytes(low[m:low.index(0xFF, m) + 1])
+        text4 = bytes(r4[m:r4.index(0xFF, m) + 1])
+        assert not any(rom[n - 16:n + len(text) + 16]), f'no room for the message at {new:06X}'
+        rom[n:n + len(text)] = text
+        if week != 4 and text != text4:
+            assert len(text4) == len(text), f'message at {msg:06X}: lengths differ'
+            rom[m:m + len(text4)] = text4
+            rom[e:e + 2] = (new & 0xFFFF).to_bytes(2, 'little')
+    for setup, block, size, new in BLOCKS:
+        c, b, n = D.lorom_pc(setup), D.lorom_pc(block), D.lorom_pc(new)
+        want = bytes([0xA9, 0x18, block >> 16, 0xA2]) + (block & 0xFFFF).to_bytes(2, 'little')
+        assert r4[c:c + 6] == want, f'DMA setup at {setup:06X}'
+        if week == 4 or rom[b:b + size] == r4[b:b + size]:
+            continue
+        assert rom[c:c + 6] == want, f'week {week}: DMA setup at {setup:06X}'
+        assert not any(rom[n - 16:n + size + 16]), f'week {week}: no room for the block at {new:06X}'
+        rom[n:n + size] = rom[b:b + size]
+        rom[b:b + size] = r4[b:b + size]
+        rom[c + 2] = new >> 16
+        rom[c + 4:c + 6] = (new & 0xFFFF).to_bytes(2, 'little')
+    return bytes(rom)
+
+
 class Week:
     def __init__(self, week, low, k=0):
         self.week, self.low = week, low      # low: main game in $00-$3F, slideshow in $C0-$FF
@@ -89,6 +151,8 @@ class Week:
                  if rom[b * 0x8000 + 0x7000:b * 0x8000 + 0x7003] == SIG]
         if week == 4:
             seeds.append((D.lorom_pc(0xA48820), D.MF | D.XF))
+        seeds += [(D.lorom_pc(a), f) for a, f in SEEDS.items()]
+        rom = move_messages(rom, week)
         self.rom = rom
         if not (week == 4 and os.environ.get('NO_TRANSPLANT4')):
             transplant_slide_code(rom, cdl, week)
@@ -730,6 +794,28 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
     lo, hi = n * 0x8000, (n + 1) * 0x8000
     img4 = imgb
     cpu = (lambda q: BW.address(D.lorom_snes(q))) if BW.low else D.lorom_snes
+    # Code only the base week has, where another week has unlogged fill that it never runs
+    # (week 4's added routine at $A4:F100, reached from its own $82, sits in empty space in
+    # weeks 1 and 2): that week takes the base's bytes there, so it needs no variant. A run
+    # counts when the week's bytes around it (32 on each side) are unlogged $00 or $FF.
+    imgs = dict(imgs)
+    for W in lows:
+        img, r, c = imgs[W.week], W.rom, W.cdl
+        q, changed = lo, None
+        while q < hi:
+            if not (BW.cdl[q] & D.CODE and img[q] != img4[q] and not c[q] and r[q] in (0, 0xFF)):
+                q += 1
+                continue
+            e = q
+            while e < hi and BW.cdl[e] & D.CODE and not c[e] and r[e] == r[q]:
+                e += 1
+            a0, b0 = max(lo, q - 32), min(hi, e + 32)
+            if all(not c[x] and r[x] == r[q] for x in range(a0, b0)):
+                changed = changed or bytearray(img)
+                changed[q:e] = img4[q:e]
+            q = e
+        if changed:
+            imgs[W.week] = changed
     weeks = [(BW.week, BW, imgb)] + [(W.week, W, imgs[W.week]) for W in lows]
     differs = {W.week: {i for i in range(lo, hi) if img4[i] != imgs[W.week][i]} for W in lows}
     diff = sorted(set().union(*differs.values()))
@@ -791,10 +877,26 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
         for q in range(0x8000):
             anyflags[q] |= c[q]
 
+    def in_bank(a, b):
+        """Does [a, b) hold a JSR/JMP to an absolute address in any week? Its stub must then
+        sit in the same bank, which often has no free space."""
+        for w, _, _ in weeks:
+            q = a
+            while q < b:
+                x = starts[w].get(q)
+                if x is None:
+                    break
+                if x[3] in ('JSR', 'JMP') and x[4] in ('abs', 'absxi', 'absi'):
+                    return True
+                q += x[5]
+        return False
+
     def region_for(p):
         """A hook range [a, b) covering byte p: whole instructions in every week, at least 4
-        bytes, with no branch target after its first byte. Tries nearby starts."""
+        bytes, with no branch target after its first byte. Tries nearby starts, and prefers a
+        range without an in-bank JSR/JMP ($81:9B91 STA $B9 : LDA #ptr, not LDA #ptr : JSR)."""
         k = bisect.bisect_right(both, p) - 1
+        found = []
         for a in [both[j] for j in range(k, max(k - 6, -1), -1)]:
             if p - a > 24:
                 break
@@ -804,11 +906,37 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
                     continue
                 if any(anyflags[q - lo] & (D.JUMP | D.SUB) for q in range(a + 1, b)):
                     break
-                return a, b
-        return None
+                found.append((a, b))
+                break
+        return next((r for r in found if not in_bank(*r)), found[0] if found else None)
 
     imgs_all = [img for _, _, img in weeks]
     tables = []
+
+    def stretch_fill(p):
+        """p lies in a stretch that no week logs and that is fill in every copy: at least 512
+        bytes, 85% $00/$FF ($86:F254-FFFF, $FF then $00 with flipped bits); or the bank's tail
+        after an unconditional exit in every week, 70% $00/$FF ($85:FFC2, after an RTL)."""
+        if anyflags[p - lo]:
+            return False
+        a0 = p
+        while a0 > lo and not anyflags[a0 - 1 - lo]:
+            a0 -= 1
+        b0 = p
+        while b0 < hi and not anyflags[b0 - lo]:
+            b0 += 1
+        if b0 - a0 >= 512:
+            need = 0.85
+        elif b0 == hi and a0 > lo:
+            need = 0.70
+            for w, W, img in weeks:           # the code before it ends with an exit
+                st = starts[w]
+                x = next((st[q] for q in range(a0 - 1, max(lo, a0 - 5) - 1, -1) if q in st), None)
+                if x is None or x[0] + x[5] != a0 or x[3] not in UNCOND:
+                    return False
+        else:
+            return False
+        return all(sum(v in (0, 0xFF) for v in img[a0:b0]) >= need * (b0 - a0) for img in imgs_all)
 
     def noise(p):
         """A difference in empty fill that no week reads: the 8 bytes on each side of p
@@ -816,9 +944,12 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
         (three quarters) $00, or $FF, in every copy. The BS dumps carry sparse bit flips in such
         fill (e.g. $88:F860: 08/02 in week 1, 10/04/01 in week 4), often right after a
         routine's last instruction. The shared copy keeps week 4's bytes."""
+        if stretch_fill(p):
+            return True
         if any(anyflags[q - lo] for q in range(max(lo, p - 8), min(hi, p + 9))):
             return False
-        qs = [q for q in range(max(lo, p - 32), min(hi, p + 32)) if not anyflags[q - lo]]
+        w0 = max(lo, min(p - 32, hi - 64))    # 64 bytes, kept inside the bank ($81:FFF4)
+        qs = [q for q in range(w0, w0 + 64) if not anyflags[q - lo]]
         if len(qs) < 32:
             return False
         return all(max(sum(img[q] == 0 for q in qs), sum(img[q] == 0xFF for q in qs)) >= len(qs) * 3 // 4
@@ -882,49 +1013,179 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
             return None
         return j, xs[0][5]
 
-    regions, i = [], 0
-    while i < len(diff):
-        p = diff[i]
-        if not anyflags[p - lo] & D.CODE and noise(p):
-            i += 1
-            continue
-        t = same_table(p) if anyflags[p - lo] & D.CODE else None
-        if t is not None:
-            tables.append(cpu(t[0]))
-            while i < len(diff) and diff[i] < t[0] + t[1]:
+    base_img = imgb
+
+    def exit_region(p):
+        """When the weeks part ways at p with no common instruction boundary after it
+        ($A6:8F2F: week 4 SEP #$30 : LDA $7EF0B5 ..., weeks 1-3 JML $B3F000): hook the
+        identical instructions [a, b) just before (b = p's instruction), let the base week's
+        variant return to b, and give each week that differs a variant running on from b
+        through its first unconditional jump (end e), so it never comes back into the base
+        copy. Needs: [a, b) safe as usual, and nothing entering such a week's [b, e).
+        Returns (a, b, {week: e}) or None."""
+        k = bisect.bisect_right(both, p) - 1
+        if k < 0:
+            return None
+        b = both[k]
+        ext = {}
+        for w, W, img in weeks[1:]:
+            st = starts[w]
+            seen, todo, inner = set(), [b], set()
+            while todo:
+                q = todo.pop()
+                if q in seen:
+                    continue
+                x = st.get(q)
+                if x is None or q - b > 160:
+                    return None
+                seen.add(q)
+                m, mode = x[3], x[4]
+                if mode in ('rel8', 'rel16'):
+                    t = H._rel_target(D.lorom_snes(q), x[5], x[6])
+                    t = lo + (t & 0x7FFF)
+                    if not b <= t < b + 160:
+                        return None           # a branch out of the week's own code
+                    inner.add(t); todo.append(t)
+                    if m in ('BRA', 'BRL'):
+                        continue
+                elif m in ('RTS', 'RTL'):
+                    continue
+                elif m == 'JML' or m == 'JMP' and mode == 'long':
+                    if x[6] >> 16 == cpu(lo) >> 16:
+                        return None           # into the hooked copy: the base week's bytes
+                    continue
+                elif m in ('JMP', 'RTI', 'BRK', 'COP', 'STP'):
+                    return None
+                todo.append(q + x[5])
+            q = max(r + st[r][5] for r in seen)
+            if not inner <= seen:
+                return None
+            if all(img[r] == base_img[r] for r in range(b, q)):
+                continue                      # same code as the base up to its exit
+            if any(W.cdl[r] & D.SUB for r in range(b, q)):
+                return None                   # called from elsewhere
+            for r, y in st.items():           # nothing outside branches or jumps into it
+                if b <= r < q or y[6] is None:
+                    continue
+                if y[4] in ('rel8', 'rel16'):
+                    t = lo + (H._rel_target(D.lorom_snes(r), y[5], y[6]) & 0x7FFF)
+                elif y[3] in ('JSR', 'JMP') and y[4] == 'abs':
+                    t = lo + (y[6] & 0x7FFF)
+                else:
+                    continue
+                if b < t < q:
+                    return None
+            ext[w] = q
+        if not ext:
+            return None
+        for j in range(k - 1, max(k - 12, -1), -1):
+            a = both[j]
+            if b - a > 24:
+                break
+            if b - a < 4:
+                continue
+            if any(anyflags[q - lo] & (D.JUMP | D.SUB) for q in range(a + 1, b + 1)):
+                break                         # (b itself: an entry there would skip the stub)
+            if all(b in walk(w, a, b) for w, _, _ in weeks):
+                return a, b, ext
+        return None
+
+    def filler(q):
+        """q differs only in weeks that never run it (bytes after their unconditional exit)."""
+        return all(not flags[w][q - lo] & D.CODE for w, W, img in weeks[1:] if img[q] != base_img[q])
+
+    def plan(force):
+        """Hook ranges for every difference, or (None, (p, reason, weeks)). force: differences
+        where a routine-tail exit range (exit_region) is tried first."""
+        regions, i = [], 0
+        while i < len(diff):
+            p = diff[i]
+            if not anyflags[p - lo] & D.CODE and unlogged_call(p) is None and noise(p):
                 i += 1
-            continue
-        j = None if anyflags[p - lo] & D.CODE else unlogged_call(p)
-        if j is not None:
-            for w, W, img in weeks:
-                op, m, mode, length, operand = D.decode(img, j, 0)
-                starts[w][j] = (j, D.CODE, op, m, mode, length, operand)
-            while i < len(diff) and diff[i] < j + 4:
+                continue
+            t = same_table(p) if anyflags[p - lo] & D.CODE else None
+            if t is not None:
+                tables.append(cpu(t[0]))
+                while i < len(diff) and diff[i] < t[0] + t[1]:
+                    i += 1
+                continue
+            j = None if anyflags[p - lo] & D.CODE else unlogged_call(p)
+            if j is not None:
+                for w, W, img in weeks:
+                    op, m, mode, length, operand = D.decode(img, j, 0)
+                    starts[w][j] = (j, D.CODE, op, m, mode, length, operand)
+                while i < len(diff) and diff[i] < j + 4:
+                    i += 1
+                if regions and regions[-1][1] > j:
+                    return None, (p, f'overlapping hooks at {D.lorom_snes(j):06X}', who(p))
+                regions.append([j, j + 4])
+                continue
+            if not anyflags[p - lo] & D.CODE:
+                # Data, or bytes no playthrough logged. DMA transfers (graphics) don't show in the
+                # logs as reads, so unlogged differences count as data too: sprite graphics in $98
+                # were shared this way and week 3 showed week 4's sprites.
+                return None, (p, f'data differs at {D.lorom_snes(p):06X}', who(p))
+            r = (exit_region(p) if p in force else None) or region_for(p)
+            if r is None or len(r) == 3:
+                r = r or exit_region(p)
+                if r is None:
+                    return None, (p, f'no safe hook range around {D.lorom_snes(p):06X}', who(p))
+                a, b, ext = r
+                if regions and regions[-1][1] > a:
+                    return None, (p, f"overlapping hooks at {D.lorom_snes(a):06X} (exit range after {D.lorom_snes(regions[-1][0]):06X}-{D.lorom_snes(regions[-1][1]):06X})", who(p))
+                e = min(ext.values())
+                while i < len(diff) and (diff[i] < e or diff[i] < e + 64 and filler(diff[i])):
+                    i += 1
+                regions.append([a, b, ext])
+                continue
+            a, b = r
+            while i < len(diff) and diff[i] < b:
                 i += 1
-            if regions and regions[-1][1] > j:
-                return 0, f'overlapping hooks at {D.lorom_snes(j):06X}', who(p)
-            regions.append([j, j + 4])
-            continue
-        if not anyflags[p - lo] & D.CODE:
-            # Data, or bytes no playthrough logged. DMA transfers (graphics) don't show in the
-            # logs as reads, so unlogged differences count as data too: sprite graphics in $98
-            # were shared this way and week 3 showed week 4's sprites.
-            return 0, f'data differs at {D.lorom_snes(p):06X}', who(p)
-        r = region_for(p)
-        if r is None:
-            return 0, f'no safe hook range around {D.lorom_snes(p):06X}', who(p)
-        a, b = r
-        while i < len(diff) and diff[i] < b:
-            i += 1
-        if regions and regions[-1][1] > a:
-            return 0, f'overlapping hooks at {D.lorom_snes(a):06X}', who(p)
-        regions.append([a, b])
+            if regions and regions[-1][1] > a:
+                # Neighbouring differences ($81:9B8E LDA #bank : STA $B9 : LDA #ptr): one range
+                # for both, if it still ends on an instruction in every week and has no branch
+                # target inside.
+                a0 = regions[-1][0]
+                b = max(b, regions[-1][1])
+                if any(anyflags[q - lo] & (D.JUMP | D.SUB) for q in range(a0 + 1, b)) or \
+                        any(b not in walk(w, a0, b) for w, _, _ in weeks):
+                    return None, (p, f"overlapping hooks at {D.lorom_snes(a):06X}", who(p))
+                if len(regions[-1]) > 2:
+                    return None, (p, f"overlapping hooks at {D.lorom_snes(a):06X} (merge with {D.lorom_snes(regions[-1][0]):06X}-{D.lorom_snes(regions[-1][1]):06X} to {D.lorom_snes(b):06X})", who(p))
+                regions[-1][1] = b
+                while i < len(diff) and diff[i] < b:
+                    i += 1
+                continue
+            regions.append([a, b])
+        return regions, None
+
+    # Shifted code ($A4:8CBB: 28 bytes inserted in week 4, the rest of the routine moved) can
+    # line up instruction boundaries by chance, so small ranges get chosen piece by piece until
+    # one meets a branch target. On such a failure, retry with an exit range forced at the start
+    # of that run of differences.
+    force = set()
+    for _ in range(8):
+        tables.clear()
+        regions, err = plan(force)
+        if regions is not None:
+            break
+        p, why, wks = err
+        k = diff.index(p) if p in diff else bisect.bisect_left(diff, p)
+        while k > 0 and diff[k] - diff[k - 1] <= 8:
+            k -= 1
+        if diff[k] in force or not ('overlapping' in why or 'no safe' in why):
+            return 0, why, wks
+        force.add(diff[k])
+    else:
+        return 0, why, wks
     hooks = 0
-    for a, b in regions:
+    for reg in regions:
+        a, b = reg[0], reg[1]
+        ext = reg[2] if len(reg) > 2 else {}
         variants = {}
         for wk, W, img in weeks:
             code, q = [], a
-            while q < b:
+            while q < ext.get(wk, b):
                 x = starts[wk].get(q)
                 if x is None and code and code[-1][2] in UNCOND:
                     break                     # filler after an unconditional jump: never runs
@@ -934,8 +1195,12 @@ def hook_bank(n, BW, lows, imgb, imgs, out, free):
                 code.append((cpu(q), bytes(img[q:q + length]), m, mode, length, operand))
                 q += length
             variants[wk] = code
-        same_bank = any(m in ('JSR', 'JMP') and mode in ('abs', 'absxi', 'absi') for c in variants.values() for _, _, m, mode, _, _ in c)
-        size = 40 + sum(len(r) + 4 for c in variants.values() for _, r, *_ in c)
+        same_bank = any(m in ('JSR', 'JMP') and mode in ('abs', 'absxi', 'absi') or m in ('RTS', 'PHK')
+                        for c in variants.values() for _, _, m, mode, _, _ in c)
+        # sized from a trial relocation (in the hook's own bank): relocated branches grow
+        trial = [H.relocate(c, c[0][0], cpu(a)) for c in variants.values()]
+        size = 40 + sum((len(t) if t is not None else sum(len(r) + 4 for _, r, *_ in c)) + 4
+                        for t, c in zip(trial, variants.values()))
         if BW.low and same_bank:
             fs = BW.free
             spc = fs.alloc(size, n)
@@ -1355,7 +1620,9 @@ def main():
             print(f'  ${n | 0x80:02X}: week {wk} differs from the earlier copy after rewriting; kept apart')
             W = next(W for W in lows if W.week == wk)
             del W.alias_cand[n]
+    sweep = [(4, 0x808136, 0x82D00A)]
     for W in lows:
+        sweep.append((W.week, W.address(0x808136), W.address(0x82D00A)))
         nh = sum(1 for ws in hooked.values() if W.week in ws)
         print(f'week {W.week}: week 4\'s copy of {len(W.shared)} banks ({len(W.identical)} identical, '
               f'{len(W.dropped)} moved out, {nh} hooked), {len(W.alias)} shared with an earlier low week, '
@@ -1403,6 +1670,12 @@ def main():
     tag = ''.join(str(w) for w in weeks)
     path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + '.sfc'
     open(path, 'wb').write(out)
+    # sidecar for the test sweeps: each week's mode dispatcher and room hook in this image
+    # (they move whenever the window banks are reassigned)
+    with open(path + '.sweep', 'w') as f:
+        f.write('# week dispatch roomhook\n')
+        for wk, d, r in sorted(sweep):
+            f.write(f'{wk} 0x{d:06X} 0x{r:06X}\n')
     print(f'wrote {path} (checksum {s:04X})')
 
 

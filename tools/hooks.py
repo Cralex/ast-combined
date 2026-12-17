@@ -76,12 +76,30 @@ INVERT = {0x10: 0x30, 0x30: 0x10, 0x50: 0x70, 0x70: 0x50, 0x90: 0xB0, 0xB0: 0x90
 def relocate(code, at_snes, stub_snes):
     """Re-emit decoded instructions [(snes, bytes, mnemonic, mode, length, operand)] for a stub.
     Returns bytes, or None if something can't move. Relative branches become JML; in-bank
-    JSR/JMP need the stub in the same bank."""
+    JSR/JMP, RTS and PHK (they use the current bank, K) need the stub in the same bank."""
+    # A branch to one of the moved instructions stays inside the stub (BRL, position-independent:
+    # a variant that carries a routine's tail with its loops); others become JML to the target.
+    pos, at = {}, 0
+    for snes, raw, m, mode, length, operand in code:
+        pos[snes] = at
+        if mode in ('rel8', 'rel16'):
+            inner = _rel_target(snes, length, operand) in {c[0] for c in code}
+            at += (3 if inner else 4) if raw[0] in (0x80, 0x82) else (5 if inner else 6)
+        else:
+            at += len(raw)
     out = bytearray()
     for snes, raw, m, mode, length, operand in code:
         if mode in ('rel8', 'rel16'):
             t = _rel_target(snes, length, operand)
             op = raw[0]
+            if t in pos:
+                if op in (0x80, 0x82):                               # BRA / BRL -> BRL
+                    out += b'\x82' + ((pos[t] - (len(out) + 3)) & 0xFFFF).to_bytes(2, 'little')
+                elif op in INVERT:                                   # Bcc: skip over a BRL
+                    out += bytes([INVERT[op], 3]) + b'\x82' + ((pos[t] - (len(out) + 5)) & 0xFFFF).to_bytes(2, 'little')
+                else:
+                    return None
+                continue
             if op in (0x80, 0x82):                                   # BRA / BRL
                 out += b'\x5c' + t.to_bytes(3, 'little')
             elif op in INVERT:                                       # Bcc: skip over a JML
@@ -91,7 +109,10 @@ def relocate(code, at_snes, stub_snes):
             continue
         if m in ('JSR', 'JMP') and mode in ('abs', 'absxi', 'absi') and (stub_snes >> 16) != (snes >> 16):
             return None
-        if m in ('PER', 'BRK', 'COP', 'MVN', 'MVP', 'RTI', 'STP', 'WAI') or m == '???':
+        if m in ('RTS', 'PHK') and (stub_snes >> 16) != (snes >> 16):
+            return None                                              # the current bank: K
+        # MVN/MVP move: their operands are banks (the rewritten ones), addresses are in X/Y
+        if m in ('PER', 'BRK', 'COP', 'RTI', 'STP', 'WAI') or m == '???':
             return None
         out += raw
     return bytes(out)
@@ -104,17 +125,21 @@ def stub_bytes(variants, back, stub_snes, default=4):
     others = [w for w in sorted(variants) if w != default]
     tail4 = bytes([0x68, 0x28]) + variants[default] + b'\x5c' + back.to_bytes(3, 'little')
     tails = [bytes([0x68, 0x28]) + variants[w] + b'\x5c' + back.to_bytes(3, 'little') for w in others]
-    # compare chain: CMP #w : BEQ to its tail, laid out after week 4's tail
-    chain_len = 4 * len(others)
+    # compare chain: CMP #w : BEQ to its tail, laid out after week 4's tail; when a tail is out
+    # of BEQ's reach (long variants), every link is CMP #w : BNE +3 : BRL tail
+    far = len(head) + 4 * len(others) + len(tail4) + sum(len(t) for t in tails[:-1]) > 127
+    link = 7 if far else 4
+    chain_len = link * len(others)
     body = bytearray(head)
     offset_after_chain = len(head) + chain_len + len(tail4)
     pos = offset_after_chain
     for i, w in enumerate(others):
-        here = len(body) + 4                                          # after CMP (2) + BEQ (2)
+        here = len(body) + link
         rel = pos - here
-        if rel > 127:
-            return None
-        body += bytes([0xC9, w, 0xF0, rel])
+        if far:
+            body += bytes([0xC9, w, 0xD0, 0x03, 0x82]) + (rel & 0xFFFF).to_bytes(2, 'little')
+        else:
+            body += bytes([0xC9, w, 0xF0, rel])
         pos += len(tails[i])
     body += tail4
     for t in tails:

@@ -52,4 +52,7 @@ Testing options: `--quick-end` (every day ends about a minute into play) and `--
   - `ips.py`: IPS patch parser
   - `diffranges.py`: lists ranges where the four ROMs differ
   - `jpdasm_labels.py`: extracts labels from the ALttP JP disassembly
+- `tools/mesen/`: Mesen2 test scripts. `verify.sh` runs the full regression (room and exit
+  sweeps of weeks 1-3 against the originals, week 4 lockstep) and stops a week early when it
+  is clearly broken
 - `cdl/`: Mesen2 code/data logs from playthroughs. These are flags only (one byte per ROM byte) and contain no ROM content.

@@ -925,10 +925,81 @@ new game) give the same results as before.
 Entering places a day doesn't use (possible with later days' items in an earlier day) is not
 guarded: leftover A Link to the Past code and entities are reachable there.
 
+## 5s. Hook blockers (2026-12-16)
+
+From 61 to **48 of 64 windows** (940 hooks, down from 1,388: with more banks shared, fewer
+bank references differ after rewriting). Now shared by weeks 1-3: `$81`, `$85`, `$86`, `$A3`
+(identical), `$A4`, `$A6`. A blocked bank only costs a window if it doesn't fit as an overlay:
+`$A5` (the title tiles, 8 KB used) and `$BE` already sit in week 4's free space, so sharing
+them gains nothing. What it took:
+
+- **Seeded code** (`SEEDS`): `$81:9B7D`, a routine no playthrough ran and the static walk
+  doesn't reach (entered through a pointer), checked by hand in all weeks. Its `LDA #ptr`
+  (into `$84`, laid out differently per week) was taken for data.
+- **Hook ranges**: prefer a range without an in-bank `JSR`/`JMP` (`$81:9B91` `STA : LDA #ptr`
+  rather than `LDA #ptr : JSR`; `$81` has no free space for a same-bank stub); merge
+  overlapping neighbours (the rewritten `LDA #$84` bank just before).
+- **Moved messages** (`MESSAGES`): the item text "POWER GLOVE." (weeks 1-3) vs "TITAN'S MITT."
+  (week 4) at `$A3:83A0`, read only through the pointer table at `$8D:E02E`. The low weeks'
+  message goes to free space at `$A3:8DA0` (written in every week, so `$A3` stays identical),
+  their table entry points there, and `$83A0` gets week 4's text.
+- **Moved DMA blocks** (`BLOCKS`): the file menu tiles (`$A6:9000`, 4 KB, DMA at `$A6:8328`;
+  the box frame differs in weeks 1-3) move to free space in each low week's own `$A5`
+  (`$D000`), and their DMA setup points there. VRAM on the file menu matches the originals.
+- **Exit ranges** (`exit_region`): where the weeks part ways with no common instruction
+  boundary after (`$A6:8F2F`: week 4 `SEP`/`LDA`/..., weeks 1-3 `JML $B3F000`; `$A4:8CBB`: 28
+  bytes inserted in week 4, the routine's rest shifted), hook the identical instructions just
+  before; the base week returns to the split point, the others run their own code from there
+  to every exit of that piece (following its branches; nothing outside may branch, jump or
+  call into it). Tried first at the start of a run of differences when the normal ranges fail
+  (shifted code can line up boundaries by chance). Stubs: branches between moved
+  instructions become `BRL` (stay in the stub); the compare chain uses `CMP : BNE : BRL` when
+  the tails are out of `BEQ` reach; sizes come from a trial relocation.
+- **`RTS` and `PHK` need a same-bank stub**, like in-bank `JSR`/`JMP` (they use K). Found when
+  day 3's START crashed: week 3's tail of `$A4:8CBB` ended in `RTS` and its stub was in `$A3`.
+  `MVN`/`MVP` may move (banks in the operands, addresses in X/Y).
+- **Base code in another week's fill**: week 4's added routine at `$A4:F100` sits in empty,
+  never-run space in weeks 1-2; those weeks take the base's bytes there (needs 32 bytes of
+  unlogged `$00`/`$FF` on each side).
+- **Fill stretches as noise**: an unlogged stretch of at least 512 bytes that is 85% `$00`/`$FF`
+  in every copy (`$86:F254-FFFF`), or a bank's tail after an unconditional exit, 70% fill
+  (`$85:FFC2`); the noise window stays inside the bank (`$81:FFF4`). Unlogged `JSL`/`JML`s
+  there are still hooked.
+
+Tested (Mesen): VRAM on the file menu of weeks 1-3 identical to the originals; glove text as
+each week sees it (decoded from the image); the 5q scenarios; day 1 to 2 and day 2 to 3 with
+START and resets (5r); the save after day 3's carry-over is the same as the previous build's
+(the original differs from both only in timer bytes `$0415`, `$041C-$041D` and `$0002-$0005`).
+Regression: rooms 144/144 identical in weeks 1, 2 and 3; exits differ only at the known
+timing cases (`$04`, `$0B`, `$1F`) and at entrances that hang in the original as well; week 4
+lockstep as before.
+
+**Regression tooling.** The first run of this regression failed everywhere: the sweep patches
+each week's mode dispatcher (`$80:8136`) and room hook (`$82:D00A`) at their window
+addresses, which moved when the windows were reassigned (week 3's room hook went from
+`$A7` to `$A2`). Now:
+
+- `build_merged.py` writes `<image>.sweep` next to each image: per week, the dispatcher and
+  room hook in that image.
+- `tools/mesen/verify.sh [BUILD]` runs the whole regression from those files (inputs:
+  `ORIGS`, `SAVES`, `WORK` in the environment); `verifyweek.sh` runs one week.
+- `preflight.py` checks that both addresses hold the original's code before any emulator
+  starts (stale addresses fail in under a second).
+- `earlycheck.py` compares each finished pair of chunks (original vs merged) while the sweep
+  runs and stops the week at the first broken pair. Rooms are queued first, so a broken
+  image stops in about 4 minutes instead of an hour (tested with a mismatched week:
+  `room chunk 0: 30 of 72 rooms differ`). An exit chunk without merged results doesn't count:
+  entrances that hang take longer in the merged image and can use up a chunk's time (week 3's
+  `$4D`/`$4F`; `$49-$4C`, `$4E` and `$50` match when run on their own).
+
+Still blocked, week 3 only: `$8A` (overworld option 2 data at `$8A:91FF`), `$8D` (the item
+text table entry, and `$8D:F015`), `$8E` (the graphics sheet table), `$9C` (data at
+`$9C:D201`).
+
 ## 5. Next steps
 
-1. **Remaining hook blockers** (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data,
-   the `$8E` sheet table), to free windows for the Master Quest rooms and other additions.
+1. **Remaining hook blockers** (week 3: `$8A`, `$8D`, `$8E`, `$9C`), to free windows for the
+   Master Quest rooms and other additions.
 2. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
 3. **Features:** Master Quest per file, mascots, translations (the flute line), more save
    slots.
