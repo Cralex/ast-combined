@@ -1023,6 +1023,24 @@ a reset on the menu after a day change comes back to that day with the items; a 
 starts a new game on day 1. The sweeps don't reach this code; their images (`--boot`) use a
 fixed selector.
 
+## 5u. Intro sound effects in weeks 2-4 (2026-12-17)
+
+The user noticed that week 1's intro plays sound effects on the two slides after the beam of
+light that weeks 2-4 don't (the originals too). Logging every sound port write through the
+intro of the four original ROMs: the same requests in all weeks up to the beam (slide bank
+`$D3`, effect `$33`); then week 1 sends `$35` and `$39` (port 2, slide bank `$D5`) and `$27`
+(port 3) and `$2E` (port 2, bank `$D7`, on the loop's 9th pass: `CPX #$0027`), weeks 2-4
+nothing. Their `$D5` and `$D7` are identical to each other and differ from week 1's only in
+the slide program at `$F126-$F28A`: exactly those writes removed and the code reassembled.
+So the removal was deliberate (a bug would leave them unreached), reason unknown.
+
+With week 1's two programs put into a copy of week 2, each of the four effects keys the same
+notes as in week 1 (sample data checksum, pitch, ADSR, gain, volume) with one frame of jitter,
+so they sound the same with the later weeks' sound data. The builder (`intro_sounds`) now gives
+weeks 2-4 week 1's `$F000-$FFFF` of both banks, with week 1's code flags there (asserting the
+rest of each bank is identical). Tested: the intro of each merged week sends all four, spaced
+as in week 1, and runs on to the opening scene.
+
 ## 5. Next steps
 
 1. **Remaining hook blockers** (week 3: `$8A`, `$8D`, `$8E`, `$9C`), to free windows for the

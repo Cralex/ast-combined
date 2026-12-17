@@ -52,7 +52,7 @@ def transplant_slide_code(rom, cdl, week):
     only in slide-specific values. The logs cover only the copies that ran (week 3's intro was
     mostly skipped), so code flags are copied from the most similar logged copy, in week 4 or
     the same week, instruction by instruction where the opcode bytes match."""
-    if not _SLIDES:
+    if 'donors' not in _SLIDES:
         r4, c4 = D.load(f'{ROOT}/bszelda_ast4.smc', sorted(glob.glob(f'{ROOT}/cdl/week4*.cdl')))
         _SLIDES['donors'] = [(r4, c4, b) for b in slide_banks(r4)]
     donors = _SLIDES['donors'] + [(rom, cdl, b) for b in slide_banks(rom)]
@@ -137,6 +137,30 @@ def move_messages(rom, week):
     return bytes(rom)
 
 
+# Intro sound effects: in week 1, the two slides after the beam of light play effects $35 and $39
+# (slide bank $D5) and $27 and $2E (bank $D7, timed to the loop's 9th pass). Weeks 2-4 have the
+# same banks with just those writes taken out of the slide program at $F000-$FFFF (the code
+# reassembled around them); the effects sound the same with their sound data (same samples,
+# pitches, envelopes and volumes in Mesen). Weeks 2-4 take week 1's program there, and its code
+# flags from week 1's logs.
+INTRO_SFX_BANKS = (0xD5, 0xD7)
+
+
+def intro_sounds(rom, cdl, week):
+    if week == 1:
+        return rom
+    if 'w1' not in _SLIDES:
+        _SLIDES['w1'] = D.load(f'{ROOT}/bszelda_ast1.smc', sorted(glob.glob(f'{ROOT}/cdl/week1*.cdl')))
+    r1, c1 = _SLIDES['w1']
+    rom = bytearray(rom)
+    for bank in INTRO_SFX_BANKS:
+        o = (bank & 0x7F) * 0x8000
+        assert rom[o:o + 0x7000] == r1[o:o + 0x7000], f'week {week}: slide bank ${bank:02X} differs outside its program'
+        rom[o + 0x7000:o + 0x8000] = r1[o + 0x7000:o + 0x8000]
+        cdl[o + 0x7000:o + 0x8000] = c1[o + 0x7000:o + 0x8000]
+    return bytes(rom)
+
+
 class Week:
     def __init__(self, week, low, k=0):
         self.week, self.low = week, low      # low: main game in $00-$3F, slideshow in $C0-$FF
@@ -153,6 +177,7 @@ class Week:
             seeds.append((D.lorom_pc(0xA48820), D.MF | D.XF))
         seeds += [(D.lorom_pc(a), f) for a, f in SEEDS.items()]
         rom = move_messages(rom, week)
+        rom = intro_sounds(rom, cdl, week)
         self.rom = rom
         if not (week == 4 and os.environ.get('NO_TRANSPLANT4')):
             transplant_slide_code(rom, cdl, week)
