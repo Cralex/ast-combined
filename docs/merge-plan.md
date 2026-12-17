@@ -890,6 +890,41 @@ GIRL, START, Select+START, DAY 2: a new game in week 2 as the girl. The week 3 s
 BOY/GIRL START, START: a new game in week 1 in play. A normal START in the merged week 3 and
 the original week 3 shows the same frames.
 
+## 5r. Save fixes from play testing (2026-12-16)
+
+The user replayed day 1 from a day 4 file with the day select, reset during the replay, and
+found the day select gone and the file back to a new day 1. Their savestates showed three
+faults, two of them older than the day select:
+
+- **A stale finish marker.** The marker (`'W' 'K' week`) said day 1 was finished, left from an
+  earlier ending of day 1. During the replay the save's week was 1, so the reset took the
+  end-of-week path: on to the furthest week (4), whose file screen carried the file over.
+  Fix: game start (`LDA $7FFFF9 : STA $A06414 : STA $7EF414`, after `$8C:E85F`, one copy per
+  week) now clears the marker through a JSL; from then on the file belongs to that week's play.
+- **The menu looked at the wrong copy** (from 5q). A week's file screen, given a file from
+  another week, copies the main copy (`$0000-$04FF`) to the backup (`$0500-$09FF`), clears the
+  main copy and loads the file from the backup into RAM (`$7EF000`); the main copy is written
+  again when play starts (`$04:E135` in week 3; each week has its own version). The menu's save
+  check read save RAM `$0412`, empty at that point, so the normal progression (START on the
+  next day's menu) became a new game on week 1. It reads the loaded file (`$7EF412`) now, and
+  the day select takes the boy/girl byte from it (`$7EF01C`), or from save RAM for a file just
+  made on BOY / GIRL.
+- **A reset on the next day's menu lost the file** (since 5n). The main copy was empty, so the
+  selector found no file and booted the default week; that week's file screen then copied the
+  empty main copy over the backup. The selector now falls back to the backup: when the main
+  copy has no file and the backup has one, it copies the backup to the main copy (the state the
+  file screen saw on the first boot) and uses its week.
+
+Tested (Mesen): a day 4 file with a stale day 1 marker: DAY 1, play, reset: day 1 again,
+continuing with the file's items (the previous build: day 4, file cleared, new day 1). A day 2
+file just finished: day 3's START plays day 3; reset during play: day 3 with the items; reset
+on day 3's menu: day 3 with the file (both previous builds: day 1 and the file lost). The 5q
+scenarios (B and the START sound, DAY 2 from week 3, GIRL + DAY 2 on a blank save, ERASE and
+new game) give the same results as before.
+
+Entering places a day doesn't use (possible with later days' items in an earlier day) is not
+guarded: leftover A Link to the Past code and entities are reachable there.
+
 ## 5. Next steps
 
 1. **Remaining hook blockers** (`$81:9B94`, `$A3`, `$A5`, `$A6`, `$BE`, `$8A` overworld data,

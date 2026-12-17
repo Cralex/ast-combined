@@ -30,6 +30,8 @@ one file:
     day's events reset; items and upgrades are kept), so time already spent on it is lost.
   - Progressing through the days in order is the intended way to play; the day select is for
     replaying a day, for example to pick up something you missed.
+  - Items from later days can open areas an earlier day doesn't use. These are not supported:
+    the leftover code there can misbehave, so reset if you get stuck.
 
 ## Building
 

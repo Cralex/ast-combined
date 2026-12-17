@@ -90,6 +90,17 @@ def put_record(a, at, k1, k2):
     a(0x8A); a.long(0x8F, at + 2); a(0x49, 0xFF); a.long(0x8F, at + 3)
 
 
+# When a week's file screen gets a file from another week (the next week after a week ends, or
+# a week chosen in the week select), it copies the main copy ($0000-$04FF) to the backup
+# ($0500-$09FF), clears the main copy and loads the file from the backup into RAM ($7EF000).
+# The main copy is written again when play starts. Until then the file is only in the backup
+# and in RAM, so the menu looks at RAM. After a reset in that window the file screen would copy
+# the empty main copy over the backup and lose the file, so the selector first copies the
+# backup back to the main copy (the state the file screen saw the first time) and uses its week.
+BACKUP = 0x500
+FILE = 0x7EF000                            # the loaded file in RAM ($7EF412: identifiers)
+
+
 def selector(org, resets, default):
     """resets: week -> CPU address of its reset code. In order: a week request from the week
     select (used once); no file: `default`; else the save's week, or when the marker says it is
@@ -107,11 +118,20 @@ def selector(org, resets, default):
     a((JMP, 'far'))
     a('noreq:', 0xA9, 0x00); a.long(0x8F, AUTO)
     a(0xA2, default)                          # LDX #default
-    a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'nofile'))
-    a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BNE, 'nofile'))
-    a.long(0xAF, SRAM + 0x414)
-    a(0xC9, 0x01, (BCC, 'nofile'), 0xC9, 0x05, (BCC, 'file'))
+    for slot in (0, BACKUP):                  # the main copy, else the backup (see BACKUP)
+        nxt = 'nofile' if slot else 'bak'
+        a.long(0xAF, SRAM + slot + 0x412); a(0xC9, 0x55, (BNE, nxt))
+        a.long(0xAF, SRAM + slot + 0x413); a(0xC9, 0x55, (BNE, nxt))
+        a.long(0xAF, SRAM + slot + 0x414)
+        a(0xC9, 0x01, (BCC, nxt), 0xC9, 0x05, (BCC, 'file' if not slot else 'restore'))
+        if not slot:
+            a('bak:')
     a('nofile:', (JMP, 'go'))                 # no file: the default week, furthest unchanged
+    a('restore:', 0x18, 0xFB, 0xC2, 0x10, 0xA2, 0x00, 0x00)   # CLC : XCE : REP #$10 : LDX #0
+    a('cp:'); a.long(0xBF, SRAM + BACKUP); a.long(0x9F, SRAM)  # backup -> main, as before the
+    a(0xE8, 0xE0, 0x00, 0x05, (BNE, 'cp'))                      # file screen cleared it
+    a(0xE2, 0x10, 0x38, 0xFB)                 # SEP #$10 : SEC : XCE
+    a.long(0xAF, SRAM + 0x414)
     a('file:', 0xAA)                          # TAX: the save's week
     a.long(0xCF, MARK + 2); a((BNE, 'far'))   # finished week = the save's week?
     a(0xC9, 0x04, (BCS, 'far'))               # week 4 has no next week
@@ -212,6 +232,22 @@ def week_end_stub(org):
     a(0x08, 0xC2, 0x20, 0x48, 0xE2, 0x20)     # PHP : REP #$20 : PHA : SEP #$20
     mark(a)
     a(0xC2, 0x20, 0x68, 0x28, 0x6B)           # REP #$20 : PLA : PLP : RTL
+    return a.done()
+
+
+# Game start ($8C:E85F on, one copy per week) copies the week to the file: LDA $7FFFF9 :
+# STA $A06414 : STA $7EF414 (16-bit). From then on the file belongs to this week's play, so the
+# finish marker (which says "the file's week has ended") is cleared there. Without that, a marker
+# left from an earlier ending of a week stayed valid while that week was replayed with the day
+# select, and a reset during the replay moved the file on as if the week had just ended: to the
+# furthest week, whose file screen then carried the file over and cleared it.
+GAME_START = bytes.fromhex('aff9ff7f8f1464a08f14f47e')
+
+
+def game_start_stub(org):
+    a = Asm(org)
+    a(0xA9, 0x00, 0x00); a.long(0x8F, MARK); a.long(0x8F, MARK + 2)   # LDA #0 : clear the marker
+    a.long(0xAF, WEEK); a(0x6B)                                        # LDA $7FFFF9 : RTL
     return a.done()
 
 
@@ -338,8 +374,8 @@ def week_ui(org):
 
 
 def menu_stub(org, ui, back, loop, leave, switch):
-    """START on the saved-file menu (cursor on START). A save means the file's identifiers
-    ($0412/$0413 = $55, written when a game starts) or a file just made on BOY / GIRL.
+    """START on the saved-file menu (cursor on START). A save means the loaded file's identifiers
+    ($7EF412/$7EF413 = $55, written when a game starts) or a file just made on BOY / GIRL.
     - Select held and a save: the week select. The running week starts at once; another week
       restarts straight into play there (request + AUTO).
     - No save (a new game) outside week 1: restart straight into play on week 1.
@@ -348,8 +384,8 @@ def menu_stub(org, ui, back, loop, leave, switch):
     a(0xE2, 0x30)                             # SEP #$30
     a.long(0xAF, 0x7EFFFF); a((BNE, 'normal'))   # cursor on ERASE
     a(0xA2, 0x01)                             # X = 1: a save
-    a.long(0xAF, SRAM + 0x412); a(0xC9, 0x55, (BNE, 'nosave'))
-    a.long(0xAF, SRAM + 0x413); a(0xC9, 0x55, (BEQ, 'saved'))
+    a.long(0xAF, FILE + 0x412); a(0xC9, 0x55, (BNE, 'nosave'))   # the loaded file (BACKUP)
+    a.long(0xAF, FILE + 0x413); a(0xC9, 0x55, (BEQ, 'saved'))
     a('nosave:'); a.long(0xAF, NEWF); a(0xAA)  # X = 1 only if just made (shortcut allowed)
     a(0xA0, 0x00, (BRA, 'sel'))               # Y = 0: no save (a new game)
     a('saved:', 0xA0, 0x01)
@@ -365,7 +401,9 @@ def menu_stub(org, ui, back, loop, leave, switch):
     a('go:')
     if switch:
         a(0xAA); put_record(a, REQ, 'R', 'Q')
-        a.long(0xAF, SRAM + 0x1C); a.long(0x8F, GEN)        # the file's boy/girl
+        a(0x98, (BEQ, 'newg')); a.long(0xAF, FILE + 0x1C); a((BRA, 'gen'))   # the file's boy/girl
+        a('newg:'); a.long(0xAF, SRAM + 0x1C)                  # (just picked on BOY / GIRL)
+        a('gen:'); a.long(0x8F, GEN)
         a.long(0x5C, leave)
     a('normal:'); a.long(0x5C, back)
     return a.done()
@@ -458,6 +496,12 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         out[i + 17:i + 21] = b'\x22' + save.to_bytes(3, 'little')   # JSL over LDA $7FFFFF
         n, i = n + 1, out.find(AUTOSAVE, i + 1)
     assert n == weeks, f'autosave found {n} times, not {weeks}'
+    gs = put(game_start_stub)
+    n, i = 0, out.find(GAME_START)
+    while i >= 0:
+        out[i:i + 4] = b'\x22' + gs.to_bytes(3, 'little')
+        n, i = n + 1, out.find(GAME_START, i + 1)
+    assert n == weeks, f'game start found {n} times, not {weeks}'
     keys, copies = 0, set()
     i = out.find(MENU_KEY)
     while i >= 0:
@@ -493,7 +537,7 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         back = int.from_bytes(m.group(1), 'little')
         stub = put(erase_stub, back)
         out[m.start(1):m.start(1) + 3] = stub.to_bytes(3, 'little')
-    return {'select': sel, 'nmi': nmi, 'irq': irq, 'end': end, 'restart': leave, 'week_end': wend, 'autosave': save,
+    return {'select': sel, 'nmi': nmi, 'irq': irq, 'end': end, 'restart': leave, 'week_end': wend, 'autosave': save, 'game_start': gs,
             'week_select': ui, 'menus': len(copies), 'erases': len(erases)}
 
 
