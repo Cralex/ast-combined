@@ -137,6 +137,98 @@ def move_messages(rom, week):
     return bytes(rom)
 
 
+# Tables that differ between weeks in a bank that otherwise differs only in code (which hooks
+# handle), read only by the listed instructions: (week, reference week, readers, table, length,
+# new place, own, fill). The week's table moves to the new place, its readers point there, and
+# the old place gets the reference week's bytes, so the bank can be shared with the reference
+# week's copy. own: the new place is in a bank the week keeps, written in that week only;
+# otherwise it is in the shared bank and written in every week whose bytes there are unlogged
+# fill, so the bank stays the same in all of them. fill: (start, end) ranges of unlogged fill in
+# the week that take the reference week's bytes. Readers: ('long', instruction) reads the table
+# with a long operand; ('dma', LDA #bank, ADC #address) sets up a DMA source. Applied only when
+# the reference week is week 4 or placed earlier (tools/build_merged.py --weeks).
+# - The world map's tilemap ($80:907F: DMA of $8A:9026 in weeks 3-4, $9028 in weeks 1-2, 4 KB in
+#   32-byte rows; weeks differ in a few map areas). Each week's $A5 is free from $8000 to $CFFF.
+# - The graphics sheet table ($8E:8000, 669 bytes: bank, high and low parts, read with abs,Y
+#   operands from $8E's own code, DB = $8E). tools/gfxsheets.py rewrites each week's table where
+#   it lies (W.tables). $8E is unlogged $FF fill with sparse bit flips from $F3F9 on.
+# - The item text pointers ($8A:C4A3, LDA $8DE02E,X: 33 entries; entry 10 differs, see
+#   MESSAGES).
+TABLE_MOVES = [
+    (3, 4, [('dma', 0x80907F, 0x8090AC)], 0x8A9026, 0x1000, 0xA5C000, True, []),
+    (2, 1, [('dma', 0x80907F, 0x8090AC)], 0x8A9028, 0x1000, 0xA5C000, True, []),
+    (3, 4, [('abs',)], 0x8E8000, 0x29D, 0x8EF420, False, []),
+    (2, 1, [('abs',)], 0x8E8000, 0x29D, 0x8EF720, False, []),
+    (3, 4, [('long', 0x8AC4A3)], 0x8DE02E, 0x42, 0x8DE090, False, []),
+]
+
+
+def move_tables(W4, lows):
+    """Apply TABLE_MOVES to the weeks' ROMs (and their logs and instruction lists)."""
+    by = {4: W4, **{W.week: W for W in lows}}
+    order = [4] + [W.week for W in lows]
+    for W in [W4] + lows:
+        W.rom, W.cdl = bytearray(W.rom), bytearray(W.cdl)
+        W.tables = {}                         # moved tables: old SNES address -> new
+    moved = []
+    for wk, ref, readers, table, size, new, own, fill in TABLE_MOVES:
+        if wk not in by or ref not in by or order.index(ref) > order.index(wk):
+            continue
+        W, R = by[wk], by[ref]
+        t, n = D.lorom_pc(table), D.lorom_pc(new)
+        def fill_ok(X, a, b):
+            return not any(X.cdl[a:b]) and sum(X.rom[i] in (0, 0xFF) for i in range(a, b)) * 16 >= (b - a) * 15
+        at = {pc: k for k, (pc, *_) in enumerate(W.ins)}
+
+        def reread(addr, value):
+            p = D.lorom_pc(addr)
+            k = at[p]
+            pc, f, op, m, mode, ln, opd = W.ins[k]
+            assert R.rom[p:p + ln] == W.rom[p:p + ln] or mode.startswith('imm'), f'{addr:06X}: readers differ'
+            W.rom[p + 1:p + ln] = value.to_bytes(ln - 1, 'little')
+            W.ins[k] = (pc, f, op, m, mode, ln, value)
+            return opd
+
+        for r in readers:
+            if r[0] == 'abs':
+                tb, lo16 = table >> 16, table & 0xFFFF
+                for X in (W, R):
+                    for pc, f, op, m, mode, ln, opd in X.ins:
+                        if opd is None or m in ('JMP', 'JSR', 'JML', 'JSL') or mode.startswith(('imm', 'rel')):
+                            continue
+                        if mode.startswith('long'):
+                            assert not (opd >> 16 & 0x7F == tb & 0x7F and lo16 <= opd & 0xFFFF < lo16 + size), \
+                                f'week {X.week}: {D.lorom_snes(pc):06X} reads the table with a long operand'
+                        elif mode.startswith('abs') and D.lorom_snes(pc) >> 16 & 0x7F == tb & 0x7F \
+                                and lo16 <= opd < lo16 + size and X is W:
+                            reread(D.lorom_snes(pc), (new & 0xFFFF) + opd - lo16)
+                continue
+            if r[0] == 'long':
+                assert reread(r[1], new) == table, f'week {wk}: reader {r[1]:06X}'
+            else:
+                assert reread(r[1], new >> 16) == table >> 16, f'week {wk}: DMA bank {r[1]:06X}'
+                assert reread(r[2], new & 0xFFFF) == table & 0xFFFF, f'week {wk}: DMA address {r[2]:06X}'
+        data, flags = bytes(W.rom[t:t + size]), bytes(W.cdl[t:t + size])
+        for X in ([W] if own else [W4] + lows):
+            if X is W or X is R:
+                assert fill_ok(X, n - 16, n + size + 16), f'week {X.week}: no room at {new:06X}'
+            elif not fill_ok(X, n - 16, n + size + 16):
+                continue
+            X.rom[n:n + size] = data
+            X.cdl[n:n + size] = bytes(f | D.DATA for f in flags)
+        W.rom[t:t + size] = R.rom[t:t + size]
+        for a, b in fill:
+            a, b = D.lorom_pc(a), D.lorom_pc(b)
+            assert fill_ok(W, a, b), f'week {wk}: {D.lorom_snes(a):06X} is not fill'
+            W.rom[a:b] = R.rom[a:b]
+        W.tables[table] = new
+        moved.append(f'week {wk}: table ${table:06X} ({size} bytes) moved to ${new:06X}')
+    for W in [W4] + lows:
+        W.rom = bytes(W.rom)
+    for m in moved:
+        print(m)
+
+
 # Intro sound effects: in week 1, the two slides after the beam of light play effects $35 and $39
 # (slide bank $D5) and $27 and $2E (bank $D7, timed to the loop's 9th pass). Weeks 2-4 have the
 # same banks with just those writes taken out of the slide program at $F000-$FFFF (the code
@@ -217,6 +309,20 @@ class Week:
             return 0x400000 + w * 0x10000 + 0x8000 + off
         t = self.slide_bank(bank - 0x40)
         return (0 if t >= 0xC0 else 0x400000) + (t & 0x3F) * 0x10000 + off
+
+    def image_offset(self, pc):
+        """Where LoROM file offset pc of this week's ROM is read from in the 8 MB image: its own
+        copy, an earlier low week's (alias or hooked copy), or week 4's (shared)."""
+        o = self.file_offset(pc)
+        if o is not None or not self.low:
+            return o
+        n, off = pc >> 15, pc & 0x7FFF
+        if n in self.alias:
+            w = self.alias[n]
+            return (w & 0x3F) * 0x10000 + 0x8000 + off if w >= 0x80 else 0x400000 + w * 0x10000 + 0x8000 + off
+        if n in self.shared:
+            return n * 0x10000 + 0x8000 + off
+        return None
 
     # new CPU address for an old ROM address, or None if it doesn't move
     def address(self, a):
@@ -1587,6 +1693,7 @@ def main():
         sys.exit('--no-pack-slides works with one low week only')
     W4 = Week(4, False)
     lows = [Week(w, True, k) for k, w in enumerate(weeks)]
+    move_tables(W4, lows)
     for k, W in enumerate(lows):
         share(W, W4)
         if os.environ.get('NO_SHARE'):

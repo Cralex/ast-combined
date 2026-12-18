@@ -32,9 +32,9 @@ def stream_len(rom, pc):
         p += n if cmd == 0 else (1 if cmd in (1, 3) else 2)
 
 
-def sheets(rom):
+def sheets(rom, table=TABLE):
     """[(index, snes address, file offset, length)] for every table entry pointing into ROM."""
-    t = D.lorom_pc(TABLE)
+    t = D.lorom_pc(table)
     out = []
     for i in range(COUNT):
         a = rom[t + i] << 16 | rom[t + COUNT + i] << 8 | rom[t + 2 * COUNT + i]
@@ -62,9 +62,10 @@ def relocate(out, W4, WN, store, cpu):
     for i, a, p, n in sheets(W4.rom):
         if p is not None:
             w4.setdefault(sheet_data(W4.rom, i, p, n), a | 0x800000)
-    t = D.lorom_pc(TABLE)
+    table = getattr(WN, 'tables', {}).get(TABLE, TABLE)     # moved (build_merged.TABLE_MOVES)
+    t = D.lorom_pc(table)
     placed, shared, stored, nbytes = {}, 0, 0, 0
-    for i, a, p, n in sheets(WN.rom):
+    for i, a, p, n in sheets(WN.rom, table):
         if p is None:
             continue
         d = sheet_data(WN.rom, i, p, n)
@@ -79,9 +80,9 @@ def relocate(out, W4, WN, store, cpu):
             out[fo:fo + len(d)] = d
             new = placed[d] = cpu(fo); stored += 1; nbytes += len(d)
         for part, v in ((0, new >> 16), (COUNT, new >> 8 & 0xFF), (2 * COUNT, new & 0xFF)):
-            o = WN.file_offset(t + part + i)
+            o = WN.image_offset(t + part + i)
             if o is None:
-                raise SystemExit('gfxsheets: the sheet table is in a shared bank')
+                raise SystemExit('gfxsheets: the sheet table is not in the image')
             out[o] = v
     for b in BANKS:
         o = WN.file_offset(b * 0x8000)

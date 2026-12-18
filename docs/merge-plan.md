@@ -1041,10 +1041,64 @@ weeks 2-4 week 1's `$F000-$FFFF` of both banks, with week 1's code flags there (
 rest of each bank is identical). Tested: the intro of each merged week sends all four, spaced
 as in week 1, and runs on to the opening scene.
 
+## 5v. Data tables moved out of shared banks (2026-12-17)
+
+From **48 to 43 of 64 windows** (1,014 hooks). Banks that differ from the copy they would
+share only in a data table, plus code that hooks can handle, were still kept apart: the
+hook planner refuses any difference in data. `move_tables` (table `TABLE_MOVES` in
+`build_merged.py`) now runs after the weeks are loaded and before sharing is worked out:
+1. The week's table goes to a new place.
+2. The old place gets the reference week's bytes.
+3. The table's readers point at the new place.
+
+The reference week is week 4, or an earlier-placed low week. A changed reader operand is just
+another code difference, so the hooks take care of it. When the new place is in the shared
+bank, the table is written into every week whose bytes there are unlogged fill, so the bank
+stays identical.
+
+| Table | Readers | Week (reference) | New place |
+|---|---|---|---|
+| World map tilemap, `$8A:9026` (`$9028` in weeks 1-2), 4 KB | DMA set up in the week's own `$80` (`$80:907F` bank, `$80:90AC` address) | 3 (4), 2 (1) | `$A5:C000`, in the week's own `$A5` |
+| Graphics sheet table, `$8E:8000`, 669 bytes | 21 abs,Y loads in `$8E` (DB = `$8E`), found automatically; no long reads anywhere | 3 (4), 2 (1) | `$8E:F420` / `$F720`, in the unlogged tail (`$F3F9`-`$FFFF`: `$FF` fill with bit flips in every week) |
+| Item text pointers, `$8D:E02E`, 33 entries | `$8A:C4A3` `LDA $8DE02E,X` | 3 (4) | `$8D:E090` |
+
+`gfxsheets.py` rewrites a week's sheet table wherever it now lies (`W.tables`, and
+`Week.image_offset` for a table in a bank the week shares).
+
+Now shared:
+
+| Bank | Week 3 on week 4's copy | Week 2 on week 1's copy |
+|---|---|---|
+| `$8A` | 24 hooks | 23 hooks |
+| `$8D` | 12 hooks | already shared |
+| `$8E` | 27 hooks | 25 hooks |
+
+`$9C` (week 3) stays apart. Its difference isn't just a table: week 4 rewrote the routine after
+the RAM copy at `$9C:D1C1`, so week 3's code from `$D210` on is shifted. It is entered from the
+slideshow banks (`JML $9CD21B`) and by a `JSR`, which is too much for one window.
+
+Checks on the built image:
+- Each week's world map DMA points at a 4 KB copy that is the original tilemap byte for byte.
+- Week 3's item text pointers at `$8D:E090` are its table, with the moved glove message; week
+  4's table is unchanged.
+- Each week's sheet table gives the same sheet addresses as before the move.
+
+Regression (`tools/mesen/verify.sh`): rooms 144/144 in weeks 1-3. Exits differ only in:
+- `004`, `00B`, `01F`: a value that flips between two states from run to run (week 2's run
+  shows the same pairs swapped);
+- week 3's `04D` and `04F`, which hang in the original too.
+
+Week 4 lockstep is unchanged. Week 3's run printed one "wrong data bank at the dispatcher"
+warning at `$54`. It came from the original ROM's exit chunk (it hangs there); the merged chunk
+timed out at `$51`, which hangs in the original too.
+
+World map, original vs merged, for weeks 1-3: load the save, walk out of the house, and press
+X. In each week the mode 7 tilemap and character data in VRAM match the original's.
+
 ## 5. Next steps
 
-1. **Remaining hook blockers** (week 3: `$8A`, `$8D`, `$8E`, `$9C`), to free windows for the
-   Master Quest rooms and other additions.
+1. **Remaining hook blocker:** week 3's `$9C` (see 5v). Then the near-identical low-week banks
+   (`$80`, `$82`, `$A0`), to free windows for the Master Quest rooms and other additions.
 2. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
 3. **Features:** Master Quest per file, mascots, translations (the flute line), more save
    slots.
