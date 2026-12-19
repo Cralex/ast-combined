@@ -136,9 +136,12 @@ def cpu_of(o):
     return ((0x80 | o >> 16) if o < 0x400000 else ((o - 0x400000) >> 16)) << 16 | (o & 0xFFFF)
 
 
-def install(out, alloc, windows, rom4, root):
+def install(out, alloc, windows, rom4, root, options=0):
     """windows: free windows ($00-$3F) for the new sheets. alloc(size) -> (file offset, CPU
-    address) in fast free space. Returns a short report."""
+    address) in fast free space. options: the option bits a new file starts with
+    (tools/options.py; set at the new-game menu's start). Returns a short report."""
+    import options as OP
+    import newgame as NG
     chars, pals = assets(rom4, root)
     assert len(windows) >= NEW_SHEETS
 
@@ -297,9 +300,11 @@ def install(out, alloc, windows, rom4, root):
 
     f_draw = put_code(draw)
 
-    def init(org):                   # 8-bit: draw character 0, then the menu sets $7EFFFE = 0
+    def init(org):                   # 8-bit: draw character 0 (the menu then sets $7EFFFE = 0)
         a = Asm(org)
-        a(0x08, 0xE2, 0x20, 0xA9, 0x00); a.long(0x22, f_draw); a(0x28, 0x6B)
+        a(0x08, 0xE2, 0x20, 0xA9, options); a.long(0x8F, OP.SEL)
+        a(0xA9, 0x00); a.long(0x8F, NG.PAGE)                # the options page is closed
+        a(0xA9, 0x00); a.long(0x22, f_draw); a(0x28, 0x6B)
         return a.done()
 
     def cycle(org, back):            # from $A4:8581 (a direction pressed)
@@ -337,7 +342,7 @@ def install(out, alloc, windows, rom4, root):
         org = cpu_of(s[0])
         out[s[0]:s[0] + 7] = b'\x22' + put_code(file_icon, cell, SRAM_SEX).to_bytes(3, 'little') \
             + b'\x4c' + ((org + skip) & 0xFFFF).to_bytes(2, 'little')
-    return (f'mascots: {len(chars)} characters, {NEW_SHEETS} sheets in windows '
+    return f_draw, (f'mascots: {len(chars)} characters, {NEW_SHEETS} sheets in windows '
             + ' '.join(f'${x:02X}' for x in windows[:NEW_SHEETS])
             + f', {n} sheet lookups, {2 * n} palette lookups and copies')
 

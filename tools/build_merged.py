@@ -1371,6 +1371,7 @@ WITCH_MSG = 235                                             # weeks 1-3: the wit
 WITCH_LINE = "There's still a long way to go.\nCome back soon! Heeheehee."
 QUICK = False                                               # main --quick-end
 BOOT = None                                                 # main --boot: always start that week
+OPTIONS = 0                                                 # main --options: a new file's options (testing)
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
 
 
@@ -1674,16 +1675,19 @@ def build(W4, lows, hooked, pack):
         resets[W.week], nmis[W.week], irqs[W.week] = (W.address(a) for a in (0x808000, 0x80814A, 0x80835D))
     ends = [W.file_offset(D.lorom_pc(WS.END_SITE)) for W in lows]
     default = 1 if any(W.week == 1 for W in lows) else (lows[0].week if lows else 4)
-    ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, len(lows) + 1, BOOT)
+    import mascots as MC
+    ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, len(lows) + 1, BOOT, MC.available(ROOT))
     print('week switch: ' + ' '.join(f'{k} ${v:06X}' if v > 255 else f'{k} {v}' for k, v in ws.items())
           + (f'; always boots week {BOOT}' if BOOT else f'; new game: week {default}'))
     # eight player characters, chosen on the new-game menu (tools/mascots.py)
-    import mascots as MC
+    spare = [w for w in range(0x3F, 0, -1) if w not in taken]
     if MC.available(ROOT):
-        spare = [w for w in range(0x3F, 0, -1) if w not in taken][:MC.NEW_SHEETS]
         if len(spare) < MC.NEW_SHEETS:
             sys.exit(f'mascots: {MC.NEW_SHEETS} free windows needed, {len(spare)} left')
-        print(MC.install(out, alloc_ws, spare, D.load(f'{ROOT}/bszelda_ast4.smc', [])[0], ROOT))
+        draw, report = MC.install(out, alloc_ws, spare, D.load(f'{ROOT}/bszelda_ast4.smc', [])[0], ROOT, OPTIONS)
+        print(report)
+        import newgame as NG
+        print(f'new-game options page: menu loop hook ${NG.install(out, alloc_ws, draw):06X}')
     else:
         print('mascots: patches/mascots/ not found, left out')
     # the witch's line at the end of weeks 1-3 (tools/text.py)
@@ -1722,10 +1726,13 @@ def main():
     ap.add_argument('--only', help='hook only these banks, e.g. 81,86 (for testing)')
     ap.add_argument('--boot', type=int, help='always start this week (testing); default: the save decides (tools/weekswitch.py)')
     ap.add_argument('--quick-end', action='store_true', help='testing: every week ends about a minute into play (tools/weekswitch.py)')
+    ap.add_argument('--options', help='testing: options a new file starts with, e.g. mq,bosses (tools/options.py)')
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
-    global FASTROM, BOOT, QUICK
+    global FASTROM, BOOT, QUICK, OPTIONS
+    import options as OP
+    OPTIONS = OP.parse(a.options)
     QUICK = a.quick_end
     FASTROM = not a.slow_rom
     BOOT = a.boot
@@ -1838,7 +1845,39 @@ def main():
         # indoor rooms: the low weeks read week 4's block dictionary (extended) and one copy of
         # the 16x16 table, and week 4's room layers wherever they decode the same
         import rooms as RM
-        rs = RM.relocate(out, W4, lows, st['store'], SL.cpu)
+        mq_dir = f'{ROOT}/patches/mq'
+        mq_roms = None
+        if all(os.path.exists(f'{mq_dir}/indoors_w{W.week}_MQ.ips') for W in [W4] + lows):
+            mq_roms = [RM.mq_rom(W.rom, f'{mq_dir}/indoors_w{W.week}_MQ.ips') for W in lows + [W4]]
+        rs, mq = RM.relocate(out, W4, lows, st['store'], SL.cpu, mq_roms)
+        if mq:
+            print(f"Master Quest rooms: their own dictionary (week 4's + {mq['blocks']} blocks), "
+                  f"+{mq['tiles']} tiles in the low weeks' 16x16 table, {mq['own']} own layers ({mq['own_kb']} KB)")
+        else:
+            print('Master Quest rooms: patches/mq/ not found, left out')
+        if mq:
+            # chosen per file (tools/options.py): the dictionary in a free window (still all
+            # STP), the stubs and tables in the slide area's free space
+            import options as OP
+            spare = [w for w in range(0x3F, 0, -1) if out[0x400000 + w * 0x10000 + 0x8000:0x400000 + w * 0x10000 + 0x10000] == b'\xdb' * 0x8000]
+            if not spare:
+                sys.exit('Master Quest: no free window for the dictionary')
+
+            def alloc_st(size):
+                f = st['store'].alloc(size)
+                if f is None:
+                    sys.exit('Master Quest: no free space in the slide area')
+                return f, SL.cpu(f)
+            fo, read = alloc_st(len(OP.read_stub(0x808000)))
+            out[fo:fo + len(OP.read_stub(read))] = OP.read_stub(read)
+            stubs = RM.install_mq(out, mq, [W.file_offset(D.lorom_pc(RM.LOADER)) for W in lows + [W4]],
+                                  spare[0], alloc_st, read, OP.MQ)
+            print(f'Master Quest rooms: dictionary in window ${spare[0]:02X}, room setups ' + ' '.join(f'${x:06X}' for x in stubs))
+            ev = RM.install_mq_events(out, read, OP.MQ)
+            print('Master Quest: event tile drawing ($A0:86F0) checks the file in ' + ' '.join(f'${x:06X}' for x in ev))
+            bad = RM.check_mq(out, mq, mq_roms)
+            if bad:
+                sys.exit(f'Master Quest rooms: {bad} layers decode differently')
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:

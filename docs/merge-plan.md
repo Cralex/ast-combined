@@ -1352,6 +1352,39 @@ apart from 8 bytes of week 4's room `$7C` that a later patch changed.
 6. **Tests.** "Our ROM + the MQ patch" is the reference. The room sweep with the MQ bit set
    compares a merged week against it, just as the regression compares against the original.
 
+**Done (2026-12-19):**
+- **Options** (`tools/options.py`): save RAM `$1E10` = `'O' 'P' bits ~bits`. That's next to
+  the week switch's bytes, in a range no week uses (`$0F00`-`$1FFF`). Bits: 1 Master Quest,
+  2 stronger bosses. Save RAM there is random until written, so the check makes old saves
+  read as all off. A JSL routine returns the bits. START on the new-game menu writes them,
+  from `$7EFFF4` (used by no week), in `weekswitch.new_stub`. The test flag
+  `build_merged.py --options mq,bosses` sets the menu's starting value.
+- **Master Quest rooms** (`tools/rooms.py`). `relocate` plans the MQ versions too:
+  - MQ files get their own dictionary (4083 blocks), in a free window (`$39`).
+  - The MQ tiles (+293) go at the end of the low weeks' 16x16 table.
+  - The 220 MQ layers and the MQ pointer tables go in the slide area.
+  - Each week's room setup (`$80:EAD8`, week 4's too) is `JSL` to a stub that loads the
+    normal or the MQ tables, dictionary and 16x16 table by the file's bit.
+  - Weeks 3 and 4: `$A0:86F0` goes to `$8700` on MQ files (16 bytes rewritten in place; the
+    routine's `CMP #$7C` is dead code, and what it tests is X >= `$3300`).
+  - Checks: `check_mq` decodes all 1152 MQ layers at build time. The room sweep (`--map`,
+    144 rooms per week, a save with the MQ bit) matches "our ROM + MQ patch" in all four
+    weeks. Against the official originals the same sweep differs in exactly the 63 / 29 /
+    48 rooms the patch changes (weeks 3 / 1 / 2).
+- **New-game options page** (`tools/newgame.py`). START on the character row opens MASTER
+  QUEST / STRONGER BOSSES / START on the same screen:
+  - Up/Down move the fairy; Left/Right or A switch; START (or A on START) makes the file;
+    B goes back.
+  - A hook on the menu loop (`$A4:856C`) runs the page.
+  - The menu's new presses are `$20` (A X L R) and `$21` (B Y Select START, d-pad), from
+    `$A4:F000`.
+  - H, J, Q and Z are added as tiles `$37`-`$3A`.
+  - Tested: each key's effect, B and back, and the file gets `'O' 'P' 03 FC`.
+- **Regression:** rooms 144/144 in weeks 1-3 and the week 4 lockstep, as before. Week 1's
+  exit chunk `$49`-`$50` hangs in the original too. After the hang, the merged run reported
+  stale values for the rest of the chunk; `$4E` alone matches the original.
+- **Still to do:** stronger bosses in the game (it is only a switch on the page so far).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

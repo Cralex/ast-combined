@@ -145,10 +145,43 @@ def check_reads(rom, cdl):
     return [i for i in range(lo, hi) if cdl[i] and i not in ok]
 
 
-def relocate(out, W4, lows, store, cpu):
+def relocate(out, W4, lows, store, cpu, mq_roms=None):
     """Apply plan() to the image. W4 and each of lows are build_merged.Week objects (rom,
-    file_offset); store/cpu come from slides.py. Returns a stats dict per low week."""
+    file_offset); store/cpu come from slides.py. mq_roms: the Master Quest version of each
+    low week's ROM and of week 4's (in that order), or None. Returns a stats dict per low
+    week, and the Master Quest rooms for install_mq (or None)."""
     nb4, nt4, new_blocks, new_tiles, layer_maps = plan(W4.rom, [W.rom for W in lows])
+    mq = None
+    if mq_roms:
+        # Master Quest files: a dictionary of their own (week 4's blocks, then the MQ weeks'),
+        # the same 16x16 table as the low weeks (the MQ tiles appended), their own layers
+        mb4, mt4, mq_blocks, mq_tiles, mq_maps = plan(W4.rom, mq_roms)
+        assert (mb4, mt4) == (nb4, nt4)
+        shift = len(new_tiles)
+        new_tiles = new_tiles + mq_tiles
+        mq_blocks = [tuple(t + shift if t >= nt4 else t for t in blk) for blk in mq_blocks]
+        p = D.lorom_pc(DICT)
+        mq_dict = bytes(W4.rom[p:p + 8 * nb4]) + b''.join(b''.join(t.to_bytes(2, 'little') for t in blk) for blk in mq_blocks)
+        assert len(mq_dict) <= 0x8000
+        mq = dict(dict=mq_dict, blocks=len(mq_blocks), tiles=len(mq_tiles), tables=[], own=0, own_kb=0)
+        placed_mq = {}
+        for rom, layer_map in zip(mq_roms, mq_maps):
+            placed = {}
+            for a, (kind, v) in layer_map.items():
+                if kind == 'w4':
+                    placed[a] = v | 0x800000
+                    continue
+                data = b''.join(n.to_bytes(2, 'little') for n in v)
+                if data not in placed_mq:
+                    f = store.alloc(len(data))
+                    if f is None:
+                        raise SystemExit('rooms: no free space for a Master Quest room layer')
+                    out[f:f + len(data)] = data
+                    placed_mq[data] = cpu(f); mq['own_kb'] += len(data)
+                placed[a] = placed_mq[data]
+            mq['own'] = len(placed_mq)
+            mq['tables'].append([[placed[a] for a in L] for L in Week(rom).layers])
+        mq['own_kb'] //= 1024
     # 1. new blocks after week 4's own dictionary, in week 4's $AA
     o = W4.file_offset(D.lorom_pc(DICT) + 8 * nb4)
     body = b''.join(b''.join(t.to_bytes(2, 'little') for t in blk) for blk in new_blocks)
@@ -198,7 +231,128 @@ def relocate(out, W4, lows, store, cpu):
         stats.append(dict(blocks=len(new_blocks), tiles=len(new_tiles),
                           own=sum(1 for k, _ in layer_map.values() if k == 'own'), layers=len(layer_map),
                           own_kb=own_bytes // 1024, table_kb=len(table) // 1024, tab=tab))
-    return stats
+    if mq:
+        mq['tab'] = tab
+    return stats, mq
+
+
+LOADER = 0x80EAD8                       # the room's pointers ($08, $0C), [$7C] dictionary, [$B7] 16x16 table; RTS
+LOADER_BYTES = bytes.fromhex('a5a029ff0085000a186500a8b978e78508')   # LDA $A0 ... LDA $E778,Y : STA $08
+
+
+def mq_rom(rom, path):
+    """rom with the Master Quest indoors patch (patches/mq/, offsets for a headered ROM) applied
+    to the room banks $AA-$AF only (its other changes: the ROM title, and $A0:8474 in weeks 3
+    and 4, done by tools/options.py's callers)."""
+    r = bytearray(rom)
+    d = open(path, 'rb').read()
+    assert d[:5] == b'PATCH', path
+    i = 5
+    while d[i:i + 3] != b'EOF':
+        o = int.from_bytes(d[i:i + 3], 'big') - 0x200
+        n = int.from_bytes(d[i + 3:i + 5], 'big'); i += 5
+        if n == 0:
+            b = bytes([d[i + 2]]) * int.from_bytes(d[i:i + 2], 'big'); i += 3
+        else:
+            b = d[i:i + n]; i += n
+        for k, x in enumerate(b):
+            if 0x2A <= (o + k) >> 15 <= 0x2F:
+                r[o + k] = x
+    return bytes(r)
+
+
+def install_mq(out, mq, loaders, window, alloc, read_opts, bit):
+    """Master Quest rooms, chosen per file. mq: from relocate. loaders: file offsets of each
+    week's room setup (LOADER), in the order of relocate's mq_roms (low weeks, then week 4).
+    window: a free window ($00-$3F) for the MQ dictionary. alloc(size) -> (file offset, CPU
+    address). read_opts: CPU address of the option reader (tools/options.py); bit: the MQ
+    bit. Each setup becomes JSL to a stub that loads what it did, or the MQ tables, dictionary
+    and 16x16 table when the file's MQ bit is set."""
+    from weekswitch import Asm, BNE
+    o = 0x400000 + window * 0x10000 + 0x8000
+    out[o:o + len(mq['dict'])] = mq['dict']
+    stubs = []
+    for q, tables in zip(loaders, mq['tables']):
+        s = bytes(out[q:q + 0x35])
+        assert s[:len(LOADER_BYTES)] == LOADER_BYTES and s[0x34] == 0x60, f'room setup at {q:06X}'
+        assert s[0x25] == 0xA9 and s[0x2A] == 0xA9 and s[0x2F] == 0xA9
+        cpu = ((0x80 | q >> 16) if q < 0x400000 else ((q - 0x400000) >> 16)) << 16
+        dict_bank, tab, tab_bank = s[0x26], s[0x2B] | s[0x2C] << 8, s[0x30]
+        mqt = b''.join(a.to_bytes(3, 'little') for L in tables for a in L)
+        fo, mqt_cpu = alloc(len(mqt))
+        out[fo:fo + len(mqt)] = mqt
+        l2 = mqt_cpu + 3 * ROOMS
+
+        def stub(org):              # M/X 16-bit, as the setup runs
+            a = Asm(org)
+            a(0xDA, 0xA5, 0xA0, 0x29, 0xFF, 0x00, 0x85, 0x00, 0x0A, 0x18, 0x65, 0x00, 0xA8, 0xAA)
+            a.long(0x22, read_opts); a(0x29, bit, 0x00, (BNE, 'mq'))
+            for t, d in ((cpu | 0xE778, 0x08), (cpu | 0xE77A, 0x0A), (cpu | 0xE928, 0x0C), (cpu | 0xE92A, 0x0E)):
+                a.long(0xBF, t); a(0x85, d)
+            a(0xA9, 0x00, 0x80, 0x85, 0x7C, 0xA9, dict_bank, 0x00, 0x85, 0x7E)
+            a(0xA9, tab & 0xFF, tab >> 8, 0x85, 0xB7, 0xA9, tab_bank, 0x00, 0x85, 0xB9, 0xFA, 0x6B)
+            a('mq:')
+            for t, d in ((mqt_cpu, 0x08), (mqt_cpu + 2, 0x0A), (l2, 0x0C), (l2 + 2, 0x0E)):
+                a.long(0xBF, t); a(0x85, d)
+            a(0xA9, 0x00, 0x80, 0x85, 0x7C, 0xA9, window, 0x00, 0x85, 0x7E)
+            a(0xA9, mq['tab'] & 0xFF, mq['tab'] >> 8 & 0xFF, 0x85, 0xB7, 0xA9, mq['tab'] >> 16, 0x00, 0x85, 0xB9, 0xFA, 0x6B)
+            return a.done()
+        size = len(stub(0x808000))
+        fo, org = alloc(size)
+        code = stub(org)
+        assert len(code) == size
+        out[fo:fo + size] = code
+        out[q:q + 5] = b'\x22' + org.to_bytes(3, 'little') + b'\x60'
+        stubs.append(org)
+        mq.setdefault('placed', []).append(mqt_cpu)
+    mq['window'] = window
+    return stubs
+
+
+# Weeks 3 and 4: the event code's tile drawing calls $A0:86F0, which draws a special tile
+# group where the tilemap position X >= $3300, else goes on at $8700 (16-bit A: its LDA $A0 :
+# CMP #$7C is dead code). The MQ patch calls $8700 directly. $86F0-$86FF (the last 3 bytes
+# unused) becomes: on an MQ file go to $8700, else the original test.
+A0_86F0 = bytes.fromhex('a5a0c97cf01ae00033b0158003000000a5a0c91e00')
+
+
+def install_mq_events(out, read_opts, bit):
+    """Returns the CPU addresses patched (one per week 3 / 4 copy of $A0)."""
+    from weekswitch import Asm, BNE, BCS, BRA
+    done, i = [], out.find(A0_86F0)
+    while i >= 0:
+        cpu = ((0x80 | i >> 16) if i < 0x400000 else ((i - 0x400000) >> 16)) << 16 | (i & 0xFFFF)
+        assert cpu & 0xFFFF == 0x86F0, f'${cpu:06X}'
+        a = Asm(cpu)
+        a.long(0x22, read_opts); a(0x29, bit, 0x00, (BNE, 'mq'), 0xE0, 0x00, 0x33, (BCS, 'x'), (BRA, 'mq'))
+        a.labels.update(mq=cpu + 0x10, x=cpu + 0x20)
+        code = a.done()
+        assert len(code) == 16
+        out[i:i + 16] = code
+        done.append(cpu)
+        i = out.find(A0_86F0, i + 1)
+    return done
+
+
+def check_mq(out, mq, mq_roms):
+    """Decode every Master Quest room as the stubs load it (install_mq) and compare with the
+    MQ ROMs. Returns the number of mismatching layers (0 expected)."""
+    def r16(a):
+        f = image_offset(a)
+        return out[f] | out[f + 1] << 8
+    bad = 0
+    dict_ptr, tab = mq['window'] << 16 | 0x8000, mq['tab']
+    for rom, mqt in zip(mq_roms, mq['placed']):
+        W = Week(rom)
+        for li in range(2):
+            for r in range(ROOMS):
+                q = image_offset(mqt + 3 * (li * ROOMS + r))
+                ptr = out[q] | out[q + 1] << 8 | out[q + 2] << 16
+                got = [tuple(tuple(r16(tab + ((r16(dict_ptr + 8 * r16(ptr + 2 * i) + 2 * k) * 8) & 0xFFFF) + 2 * j)
+                                   for j in range(4)) for k in range(4)) for i in range(256)]
+                want = [W.final_block(b) for b in W.layer(W.layers[li][r])]
+                bad += got != want
+    return bad
 
 
 def image_offset(a):

@@ -425,10 +425,17 @@ def menu_stub(org, ui, back, loop, leave, switch):
     return a.done()
 
 
-def new_stub(org, back):
-    """START on the BOY / GIRL menu: the file it makes counts as a save for the week select."""
+def new_stub(org, back, options):
+    """START on the BOY / GIRL menu: the file it makes counts as a save for the week select,
+    and gets its options (tools/options.py: the bits picked on the menus if options, else
+    none)."""
+    import options as OP
     a = Asm(org)
-    a(0xE2, 0x30, 0xA9, 0x01); a.long(0x8F, NEWF); a.long(0x5C, back)
+    a(0xE2, 0x30, 0xA9, 0x01); a.long(0x8F, NEWF)
+    if not options:
+        a(0xA9, 0x00); a.long(0x8F, OP.SEL)
+    OP.write(a)
+    a.long(0x5C, back)
     return a.done()
 
 
@@ -476,10 +483,12 @@ def cpu_of(o):
     return bank << 16 | (o & 0xFFFF)
 
 
-def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=None):
+def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=None, options=False):
     """alloc(size) -> (file offset, CPU address). resets/nmis/irqs: week -> CPU address.
     end_sites: file offsets of the low weeks' END_SITE. weeks: how many weeks the image has.
-    fixed: always boot this week (testing). Returns a dict of the CPU addresses used."""
+    fixed: always boot this week (testing). options: the new-game menus set
+    tools/options.py's SEL (else new files get no options). Returns a dict of the CPU
+    addresses used."""
     import re
 
     def put(make, *args):
@@ -533,7 +542,7 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         assert bytes(out[c + 0x8000:c + 0x8007]) == MENU_ENTRY, f'menu copy {c:06X}: entry'
         stub = put(menu_stub, ui, cpu_of(c + MENU_BACK), cpu_of(c + MENU_LOOP), leave, not fixed)
         out[c + MENU_HOOK:c + MENU_HOOK + 4] = b'\x5c' + stub.to_bytes(3, 'little')
-        stub = put(new_stub, cpu_of(c + NEW_BACK))
+        stub = put(new_stub, cpu_of(c + NEW_BACK), options)
         out[c + NEW_HOOK:c + NEW_HOOK + 4] = b'\x5c' + stub.to_bytes(3, 'little')
         stub = put(entry_stub, cpu_of(c + MENU_START), cpu_of(c + 0x8005))
         out[c + 0x8000:c + 0x8004] = b'\x5c' + stub.to_bytes(3, 'little')
