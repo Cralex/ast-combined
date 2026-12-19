@@ -1296,6 +1296,62 @@ Tested (Mesen, step driver, new game from an empty save):
   palette row against the patches. All eight pass. A copy with one of Saria's palette
   bytes changed fails on SARIA only.
 
+## 5ab. Master Quest and the options pages: groundwork (2026-12-19)
+
+**Decided.** Options go on two pages:
+- **New-game options.** A page after the character choice, for the options locked once a file
+  starts: Master Quest, stronger bosses, and later item fix, timeless, 1/4 magic and the
+  translation.
+- **Options page.** The file menu's third item, after START and ERASE. It holds the options
+  that can change any time (sublines, Maple, Aginah, pots, sword grab, lamp). It also lists
+  the locked ones dimmed.
+
+Each page fits about 9-10 options at the menu's spacing (28 x 22 tiles inside the frame).
+Master Quest comes first, with stronger bosses as the second option to test the list.
+
+**What Master Quest is.** Duke Serkol and Euclid's indoor patch (`mqindoors.zip`, "Master
+Quest Indoor patch"): their dungeons, caves and houses from before the broadcast recordings
+surfaced, some harder. It replaces the official indoors patch. The site's prebuilt MQ ROMs
+(`mq1`-`mq4.zip`) also add a mascot, new intro graphics, a title screen, timeless, item fix and
+stronger bosses, so the patch itself is the source. Every patch on the site assumes a headered
+ROM: offsets are `$200` too high. Our four ROMs contain the official indoors patch exactly,
+apart from 8 bytes of week 4's room `$7C` that a later patch changed.
+
+**What the MQ patch changes** (applied to our ROMs; the patches are in `patches/mq/`, gitignored):
+- **Room layers, rewritten in place.** The layer pointer tables are unchanged. Rooms that
+  change, of 144: 29 (week 1), 48 (week 2), 63 (week 3), 68 (week 4).
+- **Block dictionary entries** in `$AA`. Nothing else in `$AA`-`$AF` changes.
+- **Weeks 3 and 4:** `$A0:8474` calls `$8700` instead of `$86F0`. That skips a special tile
+  group drawn in room `$7C`, which MQ lays out differently. Both routines are already in the
+  ROMs.
+- The ROM title (`MQ W1`-`MQ W4`).
+
+**Fit** (`rooms.plan` on our ROMs and the MQ versions):
+- Adding MQ to the one shared dictionary would need 4566 blocks, over the 4096 limit (8 bytes
+  per block, one bank).
+- **MQ files get their own dictionary bank:** week 4's 2386 blocks, with the same numbers, plus
+  1697 for the four MQ weeks: 4083 blocks.
+- MQ layers of their own: 220 (110 KB). The other layers are week 4's.
+- The 16x16 tile tables grow by about 290 tiles, well under the limit.
+- In all: about 4-5 windows (20 are free).
+
+**Plan:**
+1. **Per-file option bits.** Find an unused byte in the file (`$7EF000`-`$7EF4FF`, saved with
+   it), read by all four weeks.
+2. **Rooms.** In `rooms.py`, a second plan for the MQ versions gives the MQ dictionary bank, an
+   MQ pair of layer pointer tables per week (week 4 included), and the MQ-only layers. Each
+   week's room loader (`$80:EAD8`) picks its layer tables and dictionary bank (`$80:EAFD`) by
+   the MQ bit.
+3. **`$A0:86F0` in weeks 3 and 4:** skip the room `$7C` case on MQ files.
+4. **The new-game options page and the file menu's OPTIONS item** (`$A4`). The menu font lacks
+   H, J, Q and Z; `$A4` has 39 free tiles (`$37`-`$5D`).
+5. **Stronger bosses** (`patches/strong_bosses/`, by Con: bosses take twice the hits). It
+   changes boss HP bytes in `$8D:B0xx`-`B1xx`, `$85:9E11` and `$9D:8F58`/`8FD1`, plus small
+   code changes in week 2 (`$A0:8805`) and week 4 (`$86:DF61`, a stub at `$86:F260`). Each
+   site checks the file's bit.
+6. **Tests.** "Our ROM + the MQ patch" is the reference. The room sweep with the MQ bit set
+   compares a merged week against it, just as the regression compares against the original.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1311,7 +1367,8 @@ Tested (Mesen, step driver, new game from an empty save):
    - `$89`, `$97`, `$9B`: many hooks, with a risk of slowdown.
 2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
    (8-11% of each low week's code), probably too little to notice.
-3. **Features (next):** Master Quest per file and translations (the flute line). Mascots:
+3. **Features (next):** Master Quest per file (groundwork and plan: section 5ab), then
+   translations (the flute line). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.
