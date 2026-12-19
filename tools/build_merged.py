@@ -1677,6 +1677,15 @@ def build(W4, lows, hooked, pack):
     ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, len(lows) + 1, BOOT)
     print('week switch: ' + ' '.join(f'{k} ${v:06X}' if v > 255 else f'{k} {v}' for k, v in ws.items())
           + (f'; always boots week {BOOT}' if BOOT else f'; new game: week {default}'))
+    # eight player characters, chosen on the new-game menu (tools/mascots.py)
+    import mascots as MC
+    if MC.available(ROOT):
+        spare = [w for w in range(0x3F, 0, -1) if w not in taken][:MC.NEW_SHEETS]
+        if len(spare) < MC.NEW_SHEETS:
+            sys.exit(f'mascots: {MC.NEW_SHEETS} free windows needed, {len(spare)} left')
+        print(MC.install(out, alloc_ws, spare, D.load(f'{ROOT}/bszelda_ast4.smc', [])[0], ROOT))
+    else:
+        print('mascots: patches/mascots/ not found, left out')
     # the witch's line at the end of weeks 1-3 (tools/text.py)
     import text as TX
     done = set()

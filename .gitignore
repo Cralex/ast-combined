@@ -6,3 +6,6 @@
 .DS_Store
 build/
 __pycache__/
+
+# Third-party patches the build reads (user-supplied, like the ROMs)
+patches/

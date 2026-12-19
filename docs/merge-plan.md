@@ -1244,6 +1244,58 @@ Tested (Mesen, step driver):
   menu stays on week 2. Week 3 ends into week 4.
 - Regression (`tools/mesen/verify.sh`): the same results as 5y.
 
+## 5aa. Mascots: eight player characters (2026-12-19)
+
+The new-game menu now offers eight characters in place of BOY / GIRL: BOY, GIRL, LINK, IMPA,
+MALON, SARIA, TERRA, TERRA 2. The choice is locked to the file, as BOY / GIRL was (`$001C`, now
+0-7). `tools/mascots.py` builds it from the community mascot patches in `patches/mascots/`
+(`ast_link_impa`, `_malon`, `_saria`, `_terra`, `_terra2`). These are user-supplied like the
+ROMs and gitignored; without them the build leaves the mascots out and says so.
+
+- **The patches.** Each turns the boy into the same Link and the girl into one other
+  character. Their offsets assume a ROM with a 512-byte copier header, so all are `$200` too
+  high. The two Terra patches differ only in her colors. The names are the ones each
+  patch puts on its menu; both Terra patches say TERRA. The image keeps every sheet, so
+  all eight can be chosen.
+- **Sprite sheets.** At file load each week looks up the sheet bank by `$001C` (week 4
+  `$8C:E9DE`, also `$8C:D1A3`/`E047`/`E35D` in weeks 1-3). That table is now 8 entries in
+  fast space. The six new sheets each fill a free window (`$3A`-`$3F`), six more of the 64
+  windows in use.
+- **Body palettes** (5 armor rows of 15 colors). The two lookups (`$82:F495` at file load,
+  `$9B:E60B` later) read an 8-entry pointer table. It points into copies of the boy, girl,
+  Saria, Terra and Terra 2 palettes in fast space; Link uses the boy's colors, Impa and Malon
+  the girl's, as in the patches. The two copy calls (`$82:F4C0`, `$9B:E799`) read from bank
+  `$02` (`$9B` forced in the second), so both are replaced by a stub that reads from the
+  copies' bank. The first puts `$02` back; the second leaves `$009B`, as before.
+- **Menu icons.** The file menu (`$A4`) and the continue screen after death (`$A6`) draw the
+  file's head as a 2x2 block of BG tiles. At each screen's setup (screen off, the 6 and 11
+  NOPs at `$A4:8336` / `$A6:833D`), a stub uploads all eight heads and two arrow tiles to
+  tiles `$5E`-`$7F`, blank in both banks. The `$A4` screen gets front views, `$A6` side views.
+  The same stub puts the five patches' icon colors in palettes 3-7 (both screens' tilemaps
+  use palette 0 only). The three icon draws (`$A4:8714`, `$A6:8516`, `$A6:8ED0`) now draw the
+  file's head from those tiles.
+- **New-game menu.** One row, `◄ head NAME ►`, on the BOY row. The GIRL row and the fairy
+  cursor are gone. Up/Left and Down/Right cycle through the eight and wrap, with the menu's
+  cursor sound. The key test at `$A4:8577` now takes all four directions (`$0F`). START
+  stores the choice as before.
+
+Tested (Mesen, step driver, new game from an empty save):
+- Cycling forward and back draws each head and name.
+- Each of the eight starts the game with its own sheet and body colors.
+- A week 1 save set to TERRA shows her head on the file menu, and her sprite in play.
+- Quick-end build: SARIA chosen in week 1 is still SARIA on week 2's file menu and in week 2.
+- The continue screen (`$A6`) was not reached in testing: dying is hard to cause from the
+  driver. It loads tiles, tilemap and palettes the same way as `$A4` and uses the same
+  stubs.
+- Regression (`tools/mesen/verify.sh`): rooms 144/144 in weeks 1-3; week 4 lockstep 1700/1700;
+  exits as in 5y (`01F`, `003` flip between runs). This run also finished week 1's entrances
+  `$49`-`$50`, which earlier runs never reached (their chunk timed out). They hang in the
+  original, in the merged image and in the 5z build (`$4B`/`$4C` with the same values).
+- `tools/mesen/mascotcheck.py IMAGE` starts a new game as each of the eight characters and
+  checks, in play, the file's `$001C`, the sheet bank (and the sheet in it) and the player's
+  palette row against the patches. All eight pass. A copy with one of Saria's palette
+  bytes changed fails on SARIA only.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1259,8 +1311,10 @@ Tested (Mesen, step driver):
    - `$89`, `$97`, `$9B`: many hooks, with a risk of slowdown.
 2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
    (8-11% of each low week's code), probably too little to notice.
-3. **Features (next):** Master Quest per file, mascots, translations (the flute line), more save
-   slots.
+3. **Features (next):** Master Quest per file and translations (the flute line). Mascots:
+   done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
+   its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
+   reworking it.
 
 ## 6. Design decisions for later
 
@@ -1275,7 +1329,7 @@ Tested (Mesen, step driver):
   the select is held Select + START on the file menu, labelled DAY. Weeks end only when the clock runs out (dying returns to the
   week's start), and the ending then plays as usual; week 4 also has a failure ending if the
   final boss isn't beaten.
-- **More save slots.** AST keeps one file (one `$500`-byte block, plus what looks like a
+- **More save slots (dropped 2026-12-19, see section 5).** AST keeps one file (one `$500`-byte block, plus what looks like a
   backup area) in 8 KB of save RAM, which in ALttP holds three. Two or three slots would fit;
   the work is in the file screen. Slot 1 must stay compatible with existing saves. After the
   merge works.
