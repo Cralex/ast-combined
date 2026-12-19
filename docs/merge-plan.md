@@ -1097,8 +1097,17 @@ X. In each week the mode 7 tilemap and character data in VRAM match the original
 
 ## 5. Next steps
 
-1. **Remaining hook blocker:** week 3's `$9C` (see 5v). Then the near-identical low-week banks
-   (`$80`, `$82`, `$A0`), to free windows for the Master Quest rooms and other additions.
+1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
+   planned features (Master Quest rooms, mascots, in-game text). Each of these banks would
+   free one window:
+   - Week 3's `$9C`: week 4 rewrote a routine there, and it is entered from the slideshow banks.
+   - Week 2 on week 1's `$80`: it holds the interrupt handlers and each week's own switch code,
+     and the builder assumes every low week keeps its own.
+   - Week 2 on week 1's `$A0`: the broadcast event code, rewritten per week; no safe hook
+     ranges.
+   - Week 2 on week 1's `$82`: the overworld engine's per-week tables into the week's own
+     overworld data. Overworld option 2 would make it shareable without extra work.
+   - `$89`, `$97`, `$9B`: many hooks, with a risk of slowdown.
 2. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
 3. **Features:** Master Quest per file, mascots, translations (the flute line), more save
    slots.
