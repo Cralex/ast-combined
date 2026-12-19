@@ -1170,6 +1170,43 @@ Checks:
   Exits as in 5w: `00B` (flips between runs), and hung entrances (week 3 `04D`/`04F`, week 1
   `038`).
 
+## 5y. FastROM step 2, part 2: the `$80` copies into fast space (2026-12-19)
+
+Each low week's `$80` (main loop, interrupt handlers, 23-27% of its instructions) ran from a
+window. The first low week's sat in window 0 because that window holds the vectors.
+
+- **Window 0 keeps only `$FFA0`-`$FFFF`.** That is the `RTI` at `$FFA0`, the three `JML` stubs
+  the vectors point at (`tools/weekswitch.py` aims them at the selector and the NMI/IRQ
+  dispatchers), the header and the vectors. These bytes are the same in all four weeks apart
+  from the unused BRK vector. `build` copies them from week 4's `$80` (`VECTORS`). Below
+  `$FFA0` window 0 is an ordinary slot.
+- **The three `$80` copies head `FAST_FIRST`.** They land in the banks the graphics sheets
+  freed: week 3's in `$92`, week 1's in `$93`, week 2's in `$94`. They must go to week 4's
+  banks (`$80`-`$BF`), which mirror the I/O registers and low RAM, and never to the slideshow
+  area. The allocator only offers those banks and the windows, so this holds.
+
+Profile (overworld walking, as in 5w):
+
+| Week | Slow share before | After | Still slow |
+|---|---|---|---|
+| 1 | 34% | 11% | `$9B` 4%, `$89` 3%, `$8C` 2%, `$8F` 1% |
+| 2 | 28% | 8% | `$9B` 4%, `$8C` 2%, `$8F` 1% |
+| 3 | 29% | 10% | `$9B` 4%, `$89` 2%, `$8C` 2%, `$8F` 1% |
+
+Windows: still 38 of 64 (window 0 now holds week 3's `$B8`); 1,012 hooks.
+
+Savestates from earlier builds don't carry over: the CPU in them may be running in the old
+`$80` window.
+
+Checks:
+- Every jump-table call is still a `JSL` (173 per week).
+- Regression (`tools/mesen/verify.sh`): rooms 144/144 in weeks 1-3; week 4 lockstep unchanged.
+  Exits differ only in the value that flips between runs (`01F`, `004`, `003`). Four exit
+  chunks that contain entrances hanging in the original (week 1 `038`, week 3 `04D`/`04F`)
+  timed out. Rerun in smaller pieces, every other entrance in them matches the original.
+- The X-press sweep (5x) on entrances `$00`-`$1F`: the same results as the originals in weeks
+  1-3; the dungeon map opens at the same 14 entrances.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1183,8 +1220,9 @@ Checks:
    - Week 2 on week 1's `$82`: the overworld engine's per-week tables into the week's own
      overworld data. Overworld option 2 would make it shareable without extra work.
    - `$89`, `$97`, `$9B`: many hooks, with a risk of slowdown.
-2. **FastROM step 2, part 2:** the three `$80` copies (23-27% of each low week's code) into fast
-   space. Window 0 must keep the interrupt vectors, with short jumps to the handlers.
+2. **FastROM, what's left (optional):** `$9B`, `$89`, `$8C` and `$8F` still run slow (8-11% of
+   each low week's code). Week 4's banks have little free space left. More would need sheets
+   or other data moved out of week 4's banks, as in 5w.
 3. **Features:** Master Quest per file, mascots, translations (the flute line), more save
    slots.
 

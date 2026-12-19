@@ -1418,14 +1418,21 @@ def used_mask(W, n):
 # Fast placement order (FastROM step 2): (week, bank) of the low weeks' own banks that run the
 # most code, hottest first, measured from play (overworld walking, 2026-12-18; share of all
 # instructions outside the frame wait). Week 1's $87, $8A, $8D and $8E also serve week 2.
-# CPU banks $80-$FF run at FastROM speed; the windows ($00-$3F) are always slow.
-FAST_FIRST = [(1, 0x07), (1, 0x0A), (1, 0x0D), (1, 0x0E), (2, 0x02), (2, 0x09), (1, 0x02),
+# CPU banks $80-$FF run at FastROM speed; the windows ($00-$3F) are always slow. Each week's
+# $80 (main loop, interrupt handlers, 23-27% of its instructions) comes first: it must go to
+# one of week 4's banks ($80-$BF, which mirror the I/O registers and low RAM like the windows
+# do), never to the slideshow area.
+FAST_FIRST = [(3, 0x00), (1, 0x00), (2, 0x00), (1, 0x07), (1, 0x0A), (1, 0x0D), (1, 0x0E), (2, 0x02), (2, 0x09), (1, 0x02),
               (3, 0x02), (1, 0x1B), (2, 0x1B), (3, 0x1B), (1, 0x09), (3, 0x09), (1, 0x0C),
               (2, 0x0C), (3, 0x0C), (1, 0x0F), (2, 0x0F), (3, 0x0F)]
 
 # Week 4's banks that its graphics sheets leave free once tools/gfxsheets.py moves them to the
 # slideshow area (slide packing only): bank -> first free offset. The uncompressed sheets at
 # $90:F000-$91:B7FF stay.
+# Window 0 ($00:8000-$FFFF) keeps these bytes from week 4's $80: RTI, the JML stubs the vectors
+# point at (tools/weekswitch.py aims them), the header and the vectors.
+VECTORS = 0xFFA0
+
 SHEETS_FREED = {0x11: 0x3800 + 0x40, 0x12: 0, 0x13: 0, 0x14: 0, 0x15: 0, 0x16: 0}
 
 
@@ -1434,7 +1441,8 @@ def allocate(W4, lows, pack=True):
     banks $80-$BF) can hold several banks whose used bytes (used_mask) don't meet: each keeps
     its own addresses, so only its bank number changes. Week 4's banks come first (their
     unused space is large and they run fast); week 4's $AA is reserved (rooms.py extends the
-    room dictionary in it). The first low week's $80 goes to window 0 (the vectors). Banks
+    room dictionary in it). Window 0 keeps $FFA0-$FFFF (the vector stubs, header and vectors,
+    written by build) and takes other weeks' banks below that. Banks
     in FAST_FIRST are placed before all others, then each week's in placement order, largest
     first. Runs of banks that a data stream crosses go to consecutive physical banks. Banks
     identical to an earlier low week's own copy (W.alias_cand) use that copy, and banks close
@@ -1445,9 +1453,11 @@ def allocate(W4, lows, pack=True):
         occ[0x80 | m] = bytearray(b'\x01' * 0x8000)   # week 4's graphics sheets and rooms: other weeks use them
         if pack and m in SHEETS_FREED:
             occ[0x80 | m][SHEETS_FREED[m]:] = bytes(0x8000 - SHEETS_FREED[m])
-    first = {}                                 # window -> (week, bank) copied whole
+    first = {0x00: None}                       # window -> (week, bank) copied whole
+    occ[0x00] = bytearray(0x8000)
+    occ[0x00][VECTORS - 0x8000:] = b'\x01' * (0x10000 - VECTORS)
     empty = {}                                 # fill byte -> physical bank serving empty banks
-    slots = [0x80 | m for m in range(0x40)] + list(range(0x01, 0x80 if os.environ.get('OVERFLOW') else 0x40))
+    slots = [0x80 | m for m in range(0x40)] + list(range(0x00, 0x80 if os.environ.get('OVERFLOW') else 0x40))
     for W in lows:
         W.windows, W.alias, W.lowhooked = {}, {}, {}
 
@@ -1504,10 +1514,6 @@ def allocate(W4, lows, pack=True):
                 occ[empty[fill]][:] = b'\x01' * 0x8000
             W.windows[n] = empty[fill]
             runs.remove(run)
-        if k == 0 and runs and runs[0][0] == 0:
-            r0 = runs.pop(0)
-            for i, n in enumerate(r0):
-                put(W, n, i)                 # $80 (and anything joined to it) from window 0
         todo += [(k, W, run) for run in runs]
     pri = {key: i for i, key in enumerate(FAST_FIRST)}
     todo.sort(key=lambda t: (min(pri.get((t[1].week, n), len(pri)) for n in t[2]), t[0],
@@ -1606,6 +1612,7 @@ def build(W4, lows, hooked, pack):
                 out[o:o + 0x8000] = scratch[o:o + 0x8000]
             elif W.rom[n * 0x8000 + 0x7000:n * 0x8000 + 0x7003] == SIG:
                 out[o + 0x7000:o + 0x8000] = scratch[o + 0x7000:o + 0x8000]   # the program only
+    out[0x400000 + VECTORS:0x410000] = W4.rom[VECTORS - 0x8000:0x8000]
     taken = {w for w in lows[0].occ if w < 0x40} if lows else set()
     for w in range(0x40):
         if w not in taken:                    # unused window: STP, so a stray jump halts at once
