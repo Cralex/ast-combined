@@ -54,14 +54,40 @@ def sheet_data(rom, i, p, n):
     return bytes(rom[p:p + 0x600]) if i in RAW else bytes(rom[p:p + n])
 
 
-def relocate(out, W4, WN, store, cpu):
+def move_week4(out, W4, store, cpu, freed):
+    """Move week 4's compressed sheets that have any byte in the banks of freed (LoROM bank ->
+    first free offset) to free space (store.alloc / cpu), so other weeks' banks can use that
+    space, and point week 4's table at them. Returns {old address: new address}, the sheet
+    count and the bytes moved."""
+    t = D.lorom_pc(TABLE)
+    moved, nbytes = {}, 0
+    for i, a, p, n in sheets(W4.rom):
+        if p is None or i in RAW:
+            continue
+        if not any(b in freed and (p + n - 1 >= b * 0x8000 + freed[b]) and p < (b + 1) * 0x8000
+                   for b in range(p >> 15, ((p + n - 1) >> 15) + 1)):
+            continue
+        if a not in moved:
+            d = sheet_data(W4.rom, i, p, n)
+            fo = store.alloc(len(d))
+            if fo is None:
+                raise SystemExit(f'gfxsheets: no room for week 4\'s sheet {i:02X} ({len(d)} bytes)')
+            out[fo:fo + len(d)] = d
+            moved[a] = cpu(fo); nbytes += len(d)
+        new = moved[a]
+        for part, v in ((0, new >> 16), (COUNT, new >> 8 & 0xFF), (2 * COUNT, new & 0xFF)):
+            out[W4.file_offset(t + part + i)] = v
+    return moved, len(moved), nbytes
+
+
+def relocate(out, W4, WN, store, cpu, moved4=None):
     """Point week N's sheet table at week 4's copy of every sheet week 4 also has, store the
     rest in free space (store.alloc / cpu from slides.py), and clear week N's banks $91-$96
     (filled with STP, so a stray read halts at once). Returns (shared, stored, bytes)."""
     w4 = {}
     for i, a, p, n in sheets(W4.rom):
         if p is not None:
-            w4.setdefault(sheet_data(W4.rom, i, p, n), a | 0x800000)
+            w4.setdefault(sheet_data(W4.rom, i, p, n), (moved4 or {}).get(a, a | 0x800000))
     table = getattr(WN, 'tables', {}).get(TABLE, TABLE)     # moved (build_merged.TABLE_MOVES)
     t = D.lorom_pc(table)
     placed, shared, stored, nbytes = {}, 0, 0, 0

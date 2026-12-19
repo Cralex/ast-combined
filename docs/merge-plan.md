@@ -1095,6 +1095,53 @@ timed out at `$51`, which hangs in the original too.
 World map, original vs merged, for weeks 1-3: load the save, walk out of the house, and press
 X. In each week the mode 7 tilemap and character data in VRAM match the original's.
 
+## 5w. FastROM step 2, part 1: hot banks into fast space (2026-12-18)
+
+CPU banks `$80`-`$FF` run at FastROM speed. In this layout that means week 4's banks and the
+slideshow area; the windows (`$00`-`$3F`) are always slow. A profile of each merged low week
+counts instructions per CPU bank while walking the overworld (about 2,400 frames from the
+sweep saves). It leaves out the frame wait loop (`$80:8088`-`$808B`, 55-59% of all
+instructions).
+
+Before, most of weeks 1-2's code ran from slow banks. The biggest:
+
+| Week | Slow share | Biggest slow banks |
+|---|---|---|
+| 1 | 84% | `$80` 27%, `$87` 19%, `$8A` 10%, `$8D` 8% |
+| 2 | 83% | `$80` 24%, `$87` 19% (week 1's copy), `$8A` 10%, `$8D` 9% |
+| 3 | 30% | `$80` 23%, `$9B` 4% |
+
+Changes:
+- **Week 4's graphics sheets move to the slideshow area.** `gfxsheets.move_week4` moves every
+  compressed sheet with a byte in `$91`-`$96` (208 sheets, 178 KB) and rewrites week 4's
+  sheet table. Nothing else reads those banks. The uncompressed sheets at `$90:F000`-`$91:B7FF`
+  stay where they are. This frees `$92`-`$96` and `$91:B800`-`$FFFF` (table `SHEETS_FREED`)
+  for other weeks' banks. It applies only with slide packing, the default.
+- **The allocator places hot banks first.** `allocate` now plans every week's banks, then
+  places them in one order: the banks in `FAST_FIRST` (hottest first, from the profile),
+  then the rest as before (each week in placement order, largest first). Aliases and
+  low-week hooks are pointed at their source copies after placement.
+
+After the change:
+
+| Week | Slow share | Now fast | Still slow |
+|---|---|---|---|
+| 1 | 34% | `$82`, `$87`, `$8A`, `$8D`, `$8E`, `$9B` | `$80` 27%, `$89` 3%, `$8C` 2%, `$8F` 1% |
+| 2 | 28% | `$82`, `$89`, `$9B`, plus week 1's copies | `$80` 24%, `$8C` 2%, `$8F` 1% |
+| 3 | 29% | `$82`, `$9B` | `$80` 23%, `$89` 2% |
+
+The image now uses **38 of 64 windows** (from 43). The low weeks' banks that moved out of
+windows count for more than the space the sheets took.
+
+Checks:
+- Every sheet in every week, read through its table in the new image, is the same stream
+  of bytes as in the previous image.
+- Regression (`tools/mesen/verify.sh`): rooms 144/144 in weeks 1-3; week 4 lockstep unchanged.
+  Exits differ only where they did before: `00B` (the value that flips between runs), and
+  entrances that hang in the original (week 3 `04D` and `04F`, week 1 `038`). The week 3
+  "wrong data bank" warning (`$51`) comes again from the original ROM's chunk, which hangs
+  there.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1108,7 +1155,8 @@ X. In each week the mode 7 tilemap and character data in VRAM match the original
    - Week 2 on week 1's `$82`: the overworld engine's per-week tables into the week's own
      overworld data. Overworld option 2 would make it shareable without extra work.
    - `$89`, `$97`, `$9B`: many hooks, with a risk of slowdown.
-2. **Layout rework** with FastROM step 2: the low weeks' hot code banks into `$80-$BF`.
+2. **FastROM step 2, part 2:** the three `$80` copies (23-27% of each low week's code) into fast
+   space. Window 0 must keep the interrupt vectors, with short jumps to the handlers.
 3. **Features:** Master Quest per file, mascots, translations (the flute line), more save
    slots.
 

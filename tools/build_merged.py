@@ -1413,62 +1413,81 @@ def used_mask(W, n):
     return _used[key]
 
 
-def allocate(W4, lows):
+# Fast placement order (FastROM step 2): (week, bank) of the low weeks' own banks that run the
+# most code, hottest first, measured from play (overworld walking, 2026-12-18; share of all
+# instructions outside the frame wait). Week 1's $87, $8A, $8D and $8E also serve week 2.
+# CPU banks $80-$FF run at FastROM speed; the windows ($00-$3F) are always slow.
+FAST_FIRST = [(1, 0x07), (1, 0x0A), (1, 0x0D), (1, 0x0E), (2, 0x02), (2, 0x09), (1, 0x02),
+              (3, 0x02), (1, 0x1B), (2, 0x1B), (3, 0x1B), (1, 0x09), (3, 0x09), (1, 0x0C),
+              (2, 0x0C), (3, 0x0C), (1, 0x0F), (2, 0x0F), (3, 0x0F)]
+
+# Week 4's banks that its graphics sheets leave free once tools/gfxsheets.py moves them to the
+# slideshow area (slide packing only): bank -> first free offset. The uncompressed sheets at
+# $90:F000-$91:B7FF stay.
+SHEETS_FREED = {0x11: 0x3800 + 0x40, 0x12: 0, 0x13: 0, 0x14: 0, 0x15: 0, 0x16: 0}
+
+
+def allocate(W4, lows, pack=True):
     """Place the low weeks' own banks. A physical bank (a window $00-$3F, or one of week 4's
     banks $80-$BF) can hold several banks whose used bytes (used_mask) don't meet: each keeps
     its own addresses, so only its bank number changes. Week 4's banks come first (their
     unused space is large and they run fast); week 4's $AA is reserved (rooms.py extends the
-    room dictionary in it). The first low week's $80 goes to window 0 (the vectors). Runs of
-    banks that a data stream crosses go to consecutive physical banks. Banks identical to an
-    earlier low week's own copy (W.alias_cand) use that copy, and banks close to one
-    (W.lowhook_cand) use it with hooks. Sets W.windows (bank -> physical CPU bank) and
+    room dictionary in it). The first low week's $80 goes to window 0 (the vectors). Banks
+    in FAST_FIRST are placed before all others, then each week's in placement order, largest
+    first. Runs of banks that a data stream crosses go to consecutive physical banks. Banks
+    identical to an earlier low week's own copy (W.alias_cand) use that copy, and banks close
+    to one (W.lowhook_cand) use it with hooks. Sets W.windows (bank -> physical CPU bank) and
     W.occ (physical bank -> occupancy), returns the number of windows used."""
     occ = {0x80 | m: bytearray(used_mask(W4, m)) for m in range(0x40)}
     for m in list(range(0x11, 0x17)) + list(range(0x2A, 0x30)):
         occ[0x80 | m] = bytearray(b'\x01' * 0x8000)   # week 4's graphics sheets and rooms: other weeks use them
+        if pack and m in SHEETS_FREED:
+            occ[0x80 | m][SHEETS_FREED[m]:] = bytes(0x8000 - SHEETS_FREED[m])
     first = {}                                 # window -> (week, bank) copied whole
     empty = {}                                 # fill byte -> physical bank serving empty banks
     slots = [0x80 | m for m in range(0x40)] + list(range(0x01, 0x80 if os.environ.get('OVERFLOW') else 0x40))
-    for k, W in enumerate(lows):
+    for W in lows:
         W.windows, W.alias, W.lowhooked = {}, {}, {}
+
+    def put(W, n, slot):
+        u = used_mask(W, n)
+        if slot not in occ:
+            occ[slot] = bytearray(0x8000)
+            first[slot] = (W.week, n)
+        o = occ[slot]
+        for i in range(0x8000):
+            if u[i]:
+                o[i] = 1
+        W.windows[n] = slot
+
+    def fits(W, n, slot):
+        if slot not in occ:
+            return True
+        o, u = occ[slot], used_mask(W, n)
+        return not any(a and b for a, b in zip(o, u))
+
+    todo, later = [], []                       # (W, run) to place; (W, n, src, hooked) to point at src's copy
+    for k, W in enumerate(lows):
         own = []
         for n in range(0x40):
             if n in W.shared:
                 continue
             src = W.alias_cand.get(n)
-            if src is not None and n in src.windows:
-                W.alias[n] = src.windows[n]
+            if src is not None and n in src.ownset:
+                later.append((W, n, src, False))
                 continue
             src = W.lowhook_cand.get(n)
-            if src is not None and n in src.windows:
-                W.alias[n] = src.windows[n]     # src's copy, with hooks for W's differences
-                W.lowhooked[n] = src
+            if src is not None and n in src.ownset:
+                later.append((W, n, src, True))    # src's copy, with hooks for W's differences
                 continue
             own.append(n)
+        W.ownset = set(own)
         runs = []
         for n in own:
             if runs and runs[-1][-1] == n - 1 and joined(W, n - 1):
                 runs[-1].append(n)
             else:
                 runs.append([n])
-
-        def put(n, slot):
-            u = used_mask(W, n)
-            if slot not in occ:
-                occ[slot] = bytearray(0x8000)
-                first[slot] = (W.week, n)
-            o = occ[slot]
-            for i in range(0x8000):
-                if u[i]:
-                    o[i] = 1
-            W.windows[n] = slot
-
-        def fits(n, slot):
-            if slot not in occ:
-                return True
-            o, u = occ[slot], used_mask(W, n)
-            return not any(a and b for a, b in zip(o, u))
-
         # banks with nothing used (week 3's $B4-$B7: zeros, never read; week 4 has data there):
         # one physical bank of the same fill, kept whole, serves them all
         for run in [r for r in runs if len(r) == 1 and not any(used_mask(W, r[0]))]:
@@ -1486,17 +1505,26 @@ def allocate(W4, lows):
         if k == 0 and runs and runs[0][0] == 0:
             r0 = runs.pop(0)
             for i, n in enumerate(r0):
-                put(n, i)                    # $80 (and anything joined to it) from window 0
-        for run in sorted(runs, key=lambda r: -sum(sum(used_mask(W, n)) for n in r)):
-            for s0 in slots:
-                if s0 + len(run) - 1 not in slots[slots.index(s0):slots.index(s0) + len(run)]:
-                    continue
-                if all(fits(n, s0 + i) for i, n in enumerate(run)):
-                    break
-            else:
-                sys.exit(f'week {W.week}: no room for bank ${run[0] | 0x80:02X}' + (f' (+{len(run) - 1})' if len(run) > 1 else ''))
-            for i, n in enumerate(run):
-                put(n, s0 + i)
+                put(W, n, i)                 # $80 (and anything joined to it) from window 0
+        todo += [(k, W, run) for run in runs]
+    pri = {key: i for i, key in enumerate(FAST_FIRST)}
+    todo.sort(key=lambda t: (min(pri.get((t[1].week, n), len(pri)) for n in t[2]), t[0],
+                             -sum(sum(used_mask(t[1], n)) for n in t[2])))
+    for k, W, run in todo:
+        for s0 in slots:
+            if s0 + len(run) - 1 not in slots[slots.index(s0):slots.index(s0) + len(run)]:
+                continue
+            if all(fits(W, n, s0 + i) for i, n in enumerate(run)):
+                break
+        else:
+            sys.exit(f'week {W.week}: no room for bank ${run[0] | 0x80:02X}' + (f' (+{len(run) - 1})' if len(run) > 1 else ''))
+        for i, n in enumerate(run):
+            put(W, n, s0 + i)
+    for W, n, src, hooked in later:
+        W.alias[n] = src.windows[n]
+        if hooked:
+            W.lowhooked[n] = src
+    for W in lows:
         for n in range(0x3F):                 # a stream crossing n -> n+1 must find consecutive banks
             if joined(W, n) and W.window(n) is not None and W.window(n + 1) is not None \
                     and W.window(n + 1) != W.window(n) + 1:
@@ -1524,7 +1552,7 @@ def build(W4, lows, hooked, pack):
             for m in sorted(fix):
                 print(f'  week {W.week}: ${m | 0x80:02X} kept own (a stream crosses into or out of it)')
             W.shared -= fix
-    nwin = allocate(W4, lows)
+    nwin = allocate(W4, lows, pack)
     for W in lows:
         W.neutral = set() if os.environ.get('NO_NEUTRAL') else neutral_routines(W4, W, W.shared)
         print(f'week {W.week}: {len(W.neutral)} routines callable in week 4\'s copy')
@@ -1773,8 +1801,11 @@ def main():
         # graphics sheets: each low week uses week 4's copy of every identical sheet; its banks
         # $91-$96 are then unused (tools/gfxsheets.py)
         import gfxsheets as G
+        moved4, nm, nb = G.move_week4(out, W4, st['store'], SL.cpu, SHEETS_FREED)
+        print(f'week 4: {nm} graphics sheets moved to the slide area ({nb // 1024} KB), freeing '
+              + ' '.join(f'${b | 0x80:02X}' for b in sorted(SHEETS_FREED)) + ' for other weeks\' banks')
         for W in lows:
-            sh, sd, nb = G.relocate(out, W4, W, st['store'], SL.cpu)
+            sh, sd, nb = G.relocate(out, W4, W, st['store'], SL.cpu, moved4)
             print(f'week {W.week}: {sh} graphics sheets shared with week 4, {sd} stored apart '
                   f'({nb // 1024} KB); banks $91-$96 freed')
         # indoor rooms: the low weeks read week 4's block dictionary (extended) and one copy of
