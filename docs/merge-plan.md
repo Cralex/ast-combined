@@ -1142,6 +1142,34 @@ Checks:
   "wrong data bank" warning (`$51`) comes again from the original ROM's chunk, which hangs
   there.
 
+## 5x. Dungeon map crash (2026-12-18)
+
+The user found that opening the map in a dungeon jumped into an intro slide, in weeks 1 and 2.
+Every week was affected, week 4 included. The dungeon map's submodules are reached by
+`JSL $80881C` at `$8A:A129` (weeks 3-4) and `$8A:A12B` (weeks 1-2). That helper reads a table
+of long addresses right after the caller's `JSL`. Since 5v, `$8A` is shared (week 3 on week 4's
+copy, week 2 on week 1's), and that `JSL` had become a hook: each week called its own `$80`.
+Called from a hook stub, the helper read the stub's bytes as the table, jumped to `$A1:2F5C`
+and ran on into the slideshow banks. No test opened the dungeon map.
+
+The helper is the same code in every week, so any week can call week 4's copy ("neutral",
+as `$80:8801` already was). It wasn't counted as neutral because of `AND #$00FF : STA $03`:
+the check took an immediate `$80`-`$FF` followed by a store for a bank number being loaded.
+An `AND` mask doesn't load one, so the check now skips `AND`. That makes about 20 more
+routines per week neutral; the image has 1,012 hooks.
+
+The build now fails if any call to the jump-table helpers (`E.JUMP_TABLES`, 173 per week)
+is not a `JSL` where each week runs it.
+
+Checks:
+- Replaying the user's savestate, the Level 1 map opens.
+- An entrance sweep that presses X 150 frames after each warp, in originals and merged
+  weeks 1-4: the map opens at the same 14 entrances (`$02`-`$1D`) in every week. Screen
+  hashes aren't comparable (blink timing), so the sweep compares room and mode.
+- Regression (`tools/mesen/verify.sh`): rooms 144/144 in weeks 1-3; week 4 lockstep unchanged.
+  Exits as in 5w: `00B` (flips between runs), and hung entrances (week 3 `04D`/`04F`, week 1
+  `038`).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

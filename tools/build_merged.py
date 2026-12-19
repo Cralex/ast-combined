@@ -862,7 +862,9 @@ def neutral_routines(W4, WN, shared):
                     return False
                 if ((o >> 16) & 0x7F) >= 0x40:
                     return False
-            if mode in ('imm8', 'immM', 'immX') and o is not None:
+            # a constant that could be a bank number, stored (an AND mask isn't: $80:881C's
+            # AND #$00FF : STA $03)
+            if mode in ('imm8', 'immM', 'immX') and o is not None and m != 'AND':
                 v = o & 0xFF
                 if 0x80 <= v <= 0xFF or (length == 3 and 0x80 <= (o >> 8) <= 0xFF):
                     nxt = ins[k + 1][3] if k + 1 < len(ins) else ''
@@ -1780,6 +1782,15 @@ def main():
             print(f'  ${n | 0x80:02X}: week {wk} differs from the earlier copy after rewriting; kept apart')
             W = next(W for W in lows if W.week == wk)
             del W.alias_cand[n]
+    # The jump-table helpers read their table after the caller's JSL: a call moved into a hook
+    # stub would read the stub instead ($8A:A12B, the dungeon map, 2026-12-18). Every call must
+    # still be a JSL where each week runs it.
+    for W in [W4] + lows:
+        for pc, f, op, m, mode, length, operand in W.ins:
+            if m == 'JSL' and operand is not None and (operand | 0x800000) in E.JUMP_TABLES and pc >> 15 < 0x40:
+                o = W.image_offset(pc) if W.low else W.file_offset(pc)
+                if o is None or out[o] != 0x22:
+                    sys.exit(f'week {W.week}: the jump-table call at {D.lorom_snes(pc):06X} is not a JSL in the image')
     sweep = [(4, 0x808136, 0x82D00A)]
     for W in lows:
         sweep.append((W.week, W.address(0x808136), W.address(0x82D00A)))
