@@ -12,8 +12,9 @@ emu.addEventCallback(function()
     local t = f - menu
     for k = 1, N do if t >= 90 + 30 * k and t < 94 + 30 * k then inp.down = true end end
     local ts = 120 + 30 * N
-    if t >= ts and t < ts + 4 then inp.start = true end
-    if play == 0 and t > ts + 60 and (m < 7 or m == 0x17) and (t % 150) >= 60 and (t % 150) < 64 then inp.start = true end
+    if t >= ts and t < ts + 4 then inp.start = true end              -- opens the options page
+    if t >= ts + 40 and t < ts + 44 then inp.start = true end        -- START on it: the file
+    if play == 0 and t > ts + 100 and (m < 7 or m == 0x17) and (t % 150) >= 60 and (t % 150) < 64 then inp.start = true end
   end
   emu.setInput(inp, 0)
 end, emu.eventType.inputPolled)
