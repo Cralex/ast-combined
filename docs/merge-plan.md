@@ -1207,6 +1207,43 @@ Checks:
 - The X-press sweep (5x) on entrances `$00`-`$1F`: the same results as the originals in weeks
   1-3; the dungeon map opens at the same 14 entrances.
 
+## 5z. A stray finish marker moved a week 1 file to week 2 (2026-12-19)
+
+The user played week 1's first dungeon on the 5y build, got the tablet and reset: week 2
+loaded. Save RAM held a valid finish marker (`W K 01 FE`) while the file's minute was `$10`.
+Mesen's exit savestate from the same run (in the dungeon, minute `$0F`) already had the
+marker, with the furthest week still 1. So it was written during that play, after a reset
+into week 1 with no marker. It wasn't left over from the dungeon map crash, which would have
+raised the furthest week to 2.
+
+Only two pieces of code write the marker: the week-end stub (from the minute routine, at
+minute `$38`) and the end-screen stub. The hook site is right in all three new `$80` copies,
+and the minute routine has no other entry. Both stubs follow zero fill. A stray jump into
+zeros runs `BRK`s; the BRK vector is the `RTI` at `$00:FFA0`, which resumes two bytes on. So
+the CPU slides into the next code, which here is the week-end stub. That stub stores 6 as the
+file's minute, writes the marker and returns, so play goes on. This fits what was found, but
+the stray jump itself wasn't found:
+- Week 1 room and exit sweeps with a `BRK` watcher: `BRK`s only in chunks with entrances that
+  hang in the original too; no marker.
+- The user's savestates (outdoors at minute 7, the dungeon at minute `$0F`) run with the clock
+  to minute `$37`, pressing A now and then: no `BRK`, no marker.
+- The previous build's savestate loaded on this build freezes at once in a `BRK` loop in the
+  old `$80` window; no marker.
+
+Guards against it, wherever it comes from:
+- **The week-end stub checks the minute.** It writes the marker and does the replaced store
+  only when `$7FFFFF` is `$38` or more (the game stores the minute there before its own
+  `CMP #$38`). Below that it returns without doing either.
+- **The selector checks the marker against the file.** It accepts a marker only if the file's
+  minute (save RAM `$04FF`) is the 6 that the week-end save stores. Otherwise the save's own
+  week runs.
+
+Tested (Mesen, step driver):
+- A week 1 save with the marker and minute `$10` boots to week 1.
+- Quick-end build: week 1 ends into week 2 (marker at minute `$38`), and a reset on week 2's
+  menu stays on week 2. Week 3 ends into week 4.
+- Regression (`tools/mesen/verify.sh`): the same results as 5y.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1220,10 +1257,9 @@ Checks:
    - Week 2 on week 1's `$82`: the overworld engine's per-week tables into the week's own
      overworld data. Overworld option 2 would make it shareable without extra work.
    - `$89`, `$97`, `$9B`: many hooks, with a risk of slowdown.
-2. **FastROM, what's left (optional):** `$9B`, `$89`, `$8C` and `$8F` still run slow (8-11% of
-   each low week's code). Week 4's banks have little free space left. More would need sheets
-   or other data moved out of week 4's banks, as in 5w.
-3. **Features:** Master Quest per file, mascots, translations (the flute line), more save
+2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
+   (8-11% of each low week's code), probably too little to notice.
+3. **Features (next):** Master Quest per file, mascots, translations (the flute line), more save
    slots.
 
 ## 6. Design decisions for later

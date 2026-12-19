@@ -140,6 +140,8 @@ def selector(org, resets, default):
     a.long(0xCF, MARK + 2); a((BNE, 'far'))   # finished week = the save's week?
     a(0xC9, 0x04, (BCS, 'far'))               # week 4 has no next week
     valid(a, MARK, 'W', 'K', 'far')
+    a.long(0xAF, SRAM + 0x4FF); a(0xC9, 0x06, (BNE, 'far'))   # ... and the file's minute is the
+                                              # 6 the week-end save stores (else a stray marker)
     a(0xE8)                                   # INX: the next week
     valid(a, FAR, 'F', 'W', 'far')            # back to the furthest week if that is later
     a(0xC9, 0x05, (BCS, 'far'))
@@ -229,16 +231,23 @@ def end_screen(org, leave):
 # The hook replaces the save RAM store right after LDA #6, which only the minute-$38 path runs:
 # $80:F930 runs at every minute, and in week 1 its BCC (minute < $38) lands on the following
 # STA $7EF4FF, so a marker there was written from minute 7 on and a reset moved to the next week.
+# The stub also checks the minute ($7FFFFF, stored before the game's own CMP #$38) and does
+# nothing below $38: in play testing (2026-12-19) a week 1 file got the marker at minute $0F or
+# earlier, with no known path there; a stray jump into the zero fill before the stub would run
+# BRKs (each RTI resumes two bytes on) into it.
 WEEK_END = rb'\xa9\x06(?:\x00)?(\x8f\xff\x64\xa0)\x8f\xff\xf4\x7e'
 
 
 def week_end_stub(org):
-    """JSL here instead of STA $A064FF: does it, then writes the marker; keeps A and P."""
+    """JSL here instead of STA $A064FF: from minute $38 on, writes the marker and does the
+    store (with the caller's A and P); below it, nothing. Keeps A and P."""
     a = Asm(org)
-    a(0x8F, 0xFF, 0x64, 0xA0)                 # STA $A064FF (as replaced)
     a(0x08, 0xC2, 0x20, 0x48, 0xE2, 0x20)     # PHP : REP #$20 : PHA : SEP #$20
+    a.long(0xAF, MINUTE); a(0xC9, 0x38, (BCC, 'out'))   # LDA $7FFFFF : CMP #$38 : BCC out
     mark(a)
-    a(0xC2, 0x20, 0x68, 0x28, 0x6B)           # REP #$20 : PLA : PLP : RTL
+    a(0xC2, 0x20, 0x68, 0x28)                 # REP #$20 : PLA : PLP
+    a(0x8F, 0xFF, 0x64, 0xA0, 0x6B)           # STA $A064FF (as replaced) : RTL
+    a('out:', 0xC2, 0x20, 0x68, 0x28, 0x6B)   # REP #$20 : PLA : PLP : RTL
     return a.done()
 
 
