@@ -1383,7 +1383,49 @@ apart from 8 bytes of week 4's room `$7C` that a later patch changed.
 - **Regression:** rooms 144/144 in weeks 1-3 and the week 4 lockstep, as before. Week 1's
   exit chunk `$49`-`$50` hangs in the original too. After the hang, the merged run reported
   stale values for the rest of the chunk; `$4E` alone matches the original.
-- **Still to do:** stronger bosses in the game (it is only a switch on the page so far).
+- **Menu fix:** START on the page clears rows 10-21 before the game makes the file. The game
+  then draws only the file row, START and ERASE, so the page (and before it, the mascot name
+  and arrows) stayed on screen. The user found the leftover name and arrows in play testing.
+
+## 5ac. Stronger bosses per file (2026-12-19)
+
+Con's patches (`patches/strong_bosses/w{N}_str_boss.ips`, "bosses need twice as many hits")
+are installed by `tools/bosses.py`. They are gated by the file's option bit and the week in
+`$7FFFF9`. The week check matters because these places are shared between weeks in the image.
+
+| Week | Patch change | In the image |
+|---|---|---|
+| all | boss HP in the sprite HP table `$8D:B0D1` (the same table in every week; each patch raises its own week's bosses) | the only reader, `$8D:B787 LDA $B0D1,Y : STA $0E50,X`, becomes `JSL` to a stub with one stronger table per week. It has two copies: `$8DB787` (weeks 4 and 3) and `$A2B787` (weeks 1 and 2) |
+| 1 | `$85:9E10 LDA #$30 : STA $0E50,Y` → `#$60` | in week 4's bank `$85`, which all four weeks run |
+| 2 | the boss music routine `$A0:8800`: one more `LSR`, `CMP #$60` | `JML` to a stub that runs the patched copy or the original start |
+| 4 | `$86:DF61 LDA $8DB84F,X` → `JSL` to the patch's stub (damage class) | the patch's stub runs inside ours |
+| 4 | `$9D:8F54`, `$9D:8FCD` `CMP #$02` → `#$04` | stubs |
+
+HP changes by week (sprite type: normal → stronger):
+
+- Week 1: `$09` 6 → 12, `$53` 32 → 64.
+- Week 2: `$8C` 16 → 32, `$8D` 4 → 8, `$92` 48 → 96.
+- Week 3: `$54` 16 → 32, `$88` 48 → 96.
+- Week 4: `$A2` 64 → 128, `$A3` 24 → 54, `$CB` 40 → 80, `$CC` 8 → 16, `$CD` 8 → 16.
+
+The build stops if a patch changes anything else, or if a site's bytes are not where the week
+runs them.
+
+**Tests.** The emulator test catches the sprite setup in each week, switches the sprite to a
+boss type, and reads the HP stored:
+
+- Option on: the week's own bosses get the stronger HP (all four weeks).
+- Option off: the original HP.
+- Option on, another week's boss or an ordinary sprite: unchanged.
+
+The other stubs only run in boss fights, so they were checked by disassembly from the image.
+**Regression** (option off):
+- Rooms 144/144 in weeks 1-3, and the week 4 lockstep 1700/1700.
+- Exits: a few differ in weeks 1-3, only in the third value; mode, room and position match.
+  That value isn't stable in the original either: week 2's `004` and week 3's `004` and `01F`
+  show the same two numbers swapped between original and merged from run to run.
+- Week 1 compared 52 of its exits. Four sweep chunks timed out, around the entrances that also
+  hang in the original.
 
 ## 5. Next steps
 
@@ -1400,8 +1442,8 @@ apart from 8 bytes of week 4's room `$7C` that a later patch changed.
    - `$89`, `$97`, `$9B`: many hooks, with a risk of slowdown.
 2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
    (8-11% of each low week's code), probably too little to notice.
-3. **Features (next):** Master Quest per file (groundwork and plan: section 5ab), then
-   translations (the flute line). Mascots:
+3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
+   5ac); next are translations (the flute line). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

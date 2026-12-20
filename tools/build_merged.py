@@ -1855,21 +1855,22 @@ def main():
                   f"+{mq['tiles']} tiles in the low weeks' 16x16 table, {mq['own']} own layers ({mq['own_kb']} KB)")
         else:
             print('Master Quest rooms: patches/mq/ not found, left out')
+        # per-file options (tools/options.py): stubs and tables in the slide area's free space
+        import options as OP
+        import bosses as BS
+
+        def alloc_st(size):
+            f = st['store'].alloc(size)
+            if f is None:
+                sys.exit('options: no free space in the slide area')
+            return f, SL.cpu(f)
+        fo, read = alloc_st(len(OP.read_stub(0x808000)))
+        out[fo:fo + len(OP.read_stub(read))] = OP.read_stub(read)
         if mq:
-            # chosen per file (tools/options.py): the dictionary in a free window (still all
-            # STP), the stubs and tables in the slide area's free space
-            import options as OP
+            # the dictionary in a free window (still all STP)
             spare = [w for w in range(0x3F, 0, -1) if out[0x400000 + w * 0x10000 + 0x8000:0x400000 + w * 0x10000 + 0x10000] == b'\xdb' * 0x8000]
             if not spare:
                 sys.exit('Master Quest: no free window for the dictionary')
-
-            def alloc_st(size):
-                f = st['store'].alloc(size)
-                if f is None:
-                    sys.exit('Master Quest: no free space in the slide area')
-                return f, SL.cpu(f)
-            fo, read = alloc_st(len(OP.read_stub(0x808000)))
-            out[fo:fo + len(OP.read_stub(read))] = OP.read_stub(read)
             stubs = RM.install_mq(out, mq, [W.file_offset(D.lorom_pc(RM.LOADER)) for W in lows + [W4]],
                                   spare[0], alloc_st, read, OP.MQ)
             print(f'Master Quest rooms: dictionary in window ${spare[0]:02X}, room setups ' + ' '.join(f'${x:06X}' for x in stubs))
@@ -1878,6 +1879,11 @@ def main():
             bad = RM.check_mq(out, mq, mq_roms)
             if bad:
                 sys.exit(f'Master Quest rooms: {bad} layers decode differently')
+        rep = BS.install(out, [W4] + lows, alloc_st, read, ROOT)
+        if rep is None:
+            print('stronger bosses: patches/strong_bosses/ not found, left out')
+        for line in rep or []:
+            print('stronger bosses: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:
