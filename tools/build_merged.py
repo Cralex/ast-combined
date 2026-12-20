@@ -1889,6 +1889,12 @@ def main():
             print('stronger bosses: patches/strong_bosses/ not found, left out')
         for line in rep or []:
             print('stronger bosses: ' + line)
+        import timeless as TLS
+        rep = TLS.install(out, [W4] + lows, alloc_st, read, ROOT, W4.address)
+        if rep is None:
+            print('timeless: patches/timeless/ not found, left out')
+        for line in rep or []:
+            print('timeless: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:

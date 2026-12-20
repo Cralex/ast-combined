@@ -1445,6 +1445,48 @@ The other stubs only run in boss fights, so they were checked by disassembly fro
 - Week 1 compared 52 of its exits. Four sweep chunks timed out, around the entrances that also
   hang in the original.
 
+## 5ad. Timeless per file (2026-12-20)
+
+Conn and JamesBond007's Timeless patch (`patches/timeless/timeless_w{N}.ips`, the "clockhide"
+version, which the site's prebuilt Master Quest ROMs use). The last minute loops until the
+week's goal is done. Option bit `TIMELESS` (`$04`), the third item on the new-game page.
+
+**What the patch does** (all four weeks, from the IPS files):
+1. **The week-end loop** (`$80:F930`, one copy per week). The routine runs at every minute tick
+   with the new minute; from `$38` it ends the week. The patch stores `$37` instead, unless the
+   goal is done: `$7EF37C` = 3 / `$0F` / `$3F` in weeks 1 / 2 / 3 (a bit mask of what is found),
+   Ganon's defeat (`$7EF0B5` = 8) in week 4.
+2. **Week 4's time-out ending** (`$A0:8B97`, 60 bytes). Only after Ganon; it sets `$7EF3CE` = 1
+   instead of calling the ending (`$A0:8BF3`).
+3. **The hidden clock**: bank `$8A` HUD code (about 14 places: the clock's tile writes become
+   NOPs or blank tiles, the magic meter's buffer cells move up into the clock's place, and its
+   tile rows) and the minute chime (`$80:8AB3`: `LDA #$06` becomes `#$00`).
+4. **A `$B8:86B7` table change** (7 / 4 / 3 bytes in weeks 1 / 2 / 4). It removes a few tile
+   entries from a table of tile pairs; I did not find what reads it (nothing in the original
+   reads it in 900 frames of week 1 play). The "clock visible" version has it too.
+
+**Done: 1 and 2** (`tools/timeless.py`). The first instruction of each week's `$80:F930`
+becomes a JML to a stub. With the file's option on, minute `$38` or later and the goal not done,
+the stub stores `$37` (to `$7FFFFF`, `$7EF4FF` and save RAM `$24FF`, as the patch does) and
+returns. Otherwise it runs the original instruction and jumps back into the original routine,
+so the week-end save and the finish-marker hook see the end of the week unchanged. Week 4's
+`$A0:8B97` block is copied (long addresses moved) and runs for files with the option; its first
+instruction is a JML to a stub that picks it or the original.
+- **Tested** (an injected call to each week's `$80:F930` in the emulator, four weeks, option on
+  and off): with the option on and the goal not done, minute `$38` and later give `$37` in all
+  weeks; goal done, option off or minute below `$38` run the original (save RAM `$24FF` = 6 at
+  the end, the minute kept below `$38`). Week 4's `$A0:8B90` the same, with `$7EF3CE` = 1 only
+  after Ganon.
+- **Not tested:** the loop at the real minute tick in a played week (the test driver's clock
+  does not run in the first few thousand frames), the new-game flow into a week's end.
+
+**Not done: 3 and 4.** With Timeless on the clock stays on screen, frozen at 0:37 in the last
+minute (this is the patch's "clock visible" version). Hiding it means a gate at each HUD place
+in the shared bank `$8A`, or a hook that blanks the clock's cells after the HUD is built.
+The chime is a single place (`JSL` to a stub for `LDA #$06 : STA $012E`).
+**Regression** (option off): the same as before Timeless. Rooms 144/144 in weeks 1-3, week 4
+lockstep 1700/1700, and the exit differences are the same unstable third value as in 5ac.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1461,7 +1503,8 @@ The other stubs only run in boss fights, so they were checked by disassembly fro
 2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
    (8-11% of each low week's code), probably too little to notice.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
-   5ac); next are translations (the flute line). Mascots:
+   5ac); Timeless is half done (5ad: the loop; the hidden clock is open); next are
+   translations (the flute line). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

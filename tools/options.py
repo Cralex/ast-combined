@@ -17,8 +17,9 @@ from weekswitch import Asm, BNE, SRAM
 OPTS = SRAM + 0x1E10
 SEL = 0x7EFFF4          # the bits being picked on the menus (no week uses $7EFFF3-$7EFFF5)
 MQ = 0x01               # Master Quest indoors (tools/rooms.py)
-BOSSES = 0x02           # stronger bosses
-NAMES = {'mq': MQ, 'bosses': BOSSES}
+BOSSES = 0x02           # stronger bosses (tools/bosses.py)
+TIMELESS = 0x04         # the last minute loops (tools/timeless.py)
+NAMES = {'mq': MQ, 'bosses': BOSSES, 'timeless': TIMELESS}
 
 
 def write(a):
