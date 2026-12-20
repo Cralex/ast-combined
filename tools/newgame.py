@@ -151,6 +151,7 @@ def install(out, alloc, draw):
         a('abtn:')
         a.long(0xAF, PAGE); a(0xC9, n + 1, (BNE, 'toggle'))
         a('start:', 0xA9, 0x00); a.long(0x8F, PAGE)
+        a.long(0x22, f_clear)          # the game draws the file row, START and ERASE over what is there
         a(0xC2, 0x30); a.long(0x5C, a4 | NEW_START)
         a('back:', 0xA9, 0x00); a.long(0x8F, PAGE); a.long(0x22, f_clear)
         a.long(0xAF, 0x7EFFFE); a.long(0x22, draw); a((JMP, 'snd'))
