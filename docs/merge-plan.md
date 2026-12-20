@@ -1480,10 +1480,19 @@ instruction is a JML to a stub that picks it or the original.
 - **Not tested:** the loop at the real minute tick in a played week (the test driver's clock
   does not run in the first few thousand frames), the new-game flow into a week's end.
 
-**Not done: 3 and 4.** With Timeless on the clock stays on screen, frozen at 0:37 in the last
-minute (this is the patch's "clock visible" version). Hiding it means a gate at each HUD place
-in the shared bank `$8A`, or a hook that blanks the clock's cells after the HUD is built.
-The chime is a single place (`JSL` to a stub for `LDA #$06 : STA $012E`).
+**Hidden clock (`tools/hud.py`), all three changes of the patch's clockhide version, gated by
+the Timeless bit.** The play HUD strip is a WRAM buffer (`$7E:C780`-`$C90D`) uploaded by one NMI
+DMA at `$80:8D29` (same bytes in every week).
+- *Play screen:* the DMA is replaced by a JSL stub. With Timeless on it copies the meter block
+  (6x3 cells at `$C882`) over the clock block (`$C78A`: clock digits and the "-TIME-" label),
+  blanks the old meter cells with `$207F` for the upload, then puts them back, so the game's own
+  buffer is never changed. With the option off it does the original upload.
+- *Pause screen:* the tail of `$8A:D6BA` (`STA $174E; SEP #$30; RTS`) becomes a JSL stub that
+  blanks the TIME label and digits (`$16CA`, `$170A`, `$174A` rows) when the option is on.
+  Shared bank `$8A` copies are hooked once.
+- *Chime:* the minute chime (`LDA #$06 : STA $012E` at `$80:8AB2`) is skipped when on.
+Checked with screenshots in weeks 1 and 4, option on and off. The `$B8:86B7` table of the patch
+is still not done (reader not found, probably cosmetic).
 **Regression** (option off): the same as before Timeless. Rooms 144/144 in weeks 1-3, week 4
 lockstep 1700/1700, and the exit differences are the same unstable third value as in 5ac.
 
@@ -1503,7 +1512,7 @@ lockstep 1700/1700, and the exit differences are the same unstable third value a
 2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
    (8-11% of each low week's code), probably too little to notice.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
-   5ac); Timeless is half done (5ad: the loop; the hidden clock is open); next are
+   5ac); Timeless is done (5ad: the loop and the hidden clock); next are
    translations (the flute line). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean

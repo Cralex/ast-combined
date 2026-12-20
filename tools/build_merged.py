@@ -1895,6 +1895,10 @@ def main():
             print('timeless: patches/timeless/ not found, left out')
         for line in rep or []:
             print('timeless: ' + line)
+        if rep is not None:
+            import hud as HUD
+            for line in HUD.install(out, [W4] + lows, alloc_st, read):
+                print('timeless hud: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:
