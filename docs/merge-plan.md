@@ -1382,8 +1382,13 @@ apart from 8 bytes of week 4's room `$7C` that a later patch changed.
       sweep against the prebuilt matches 144/144.
     - Week 4 went from 8 differing rooms to 6: `$1A`-`$1D`, `$56`, `$8F`. Layer 2 of `$1B` and
       `$1C` differs entirely. The prebuilt also differs in bytes the MQ patch itself writes,
-      so it seems to be built from another version of the week 4 patch, or to include other
-      patches. Not resolved: to check in play.
+      so it seems to include other patches. **Resolved:** the prebuilt includes Item Fix (`mq_w4_itemfix_compl`). With it
+      applied, week 4 matches the prebuilt in every room as well.
+  - **Reference ROMs** (`tools/refroms.py` -> `build/ref/`): for each week, `official` (our ROM)
+    and `mq` (the whole MQ patch on the pre-indoors ROM). Weeks 3 and 4 also get `_itemfix`
+    versions of both (`patches/itemfix/`). The MQ references match the prebuilt MQ ROMs'
+    rooms: weeks 1-3 `mq`, week 4 `mq_itemfix`. Use these, not the prebuilts (which add
+    timeless, stronger bosses, a mascot ...), for room sweeps.
 - **New-game options page** (`tools/newgame.py`). START on the character row opens MASTER
   QUEST / STRONGER BOSSES / START on the same screen:
   - Up/Down move the fairy; Left/Right or A switch; START (or A on START) makes the file;
