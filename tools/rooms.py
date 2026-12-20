@@ -240,14 +240,11 @@ LOADER = 0x80EAD8                       # the room's pointers ($08, $0C), [$7C] 
 LOADER_BYTES = bytes.fromhex('a5a029ff0085000a186500a8b978e78508')   # LDA $A0 ... LDA $E778,Y : STA $08
 
 
-def mq_rom(rom, path):
-    """rom with the Master Quest indoors patch (patches/mq/, offsets for a headered ROM) applied
-    to the room banks $AA-$AF only (its other changes: the ROM title, and $A0:8474 in weeks 3
-    and 4, done by tools/options.py's callers)."""
-    r = bytearray(rom)
+def ips_bytes(path):
+    """A headered IPS (offsets $200 too high) -> {ROM offset: byte}."""
     d = open(path, 'rb').read()
     assert d[:5] == b'PATCH', path
-    i = 5
+    i, out = 5, {}
     while d[i:i + 3] != b'EOF':
         o = int.from_bytes(d[i:i + 3], 'big') - 0x200
         n = int.from_bytes(d[i + 3:i + 5], 'big'); i += 5
@@ -256,8 +253,27 @@ def mq_rom(rom, path):
         else:
             b = d[i:i + n]; i += n
         for k, x in enumerate(b):
-            if 0x2A <= (o + k) >> 15 <= 0x2F:
-                r[o + k] = x
+            out[o + k] = x
+    return out
+
+
+def mq_rom(rom, path, official):
+    """rom with the Master Quest indoors patch (patches/mq/) in the room banks $AA-$AF (its
+    other changes: the ROM title, and $A0:8474 in weeks 3 and 4, done by install_mq_events).
+
+    The MQ patch replaces the official indoors patch (patches/indoors/): both are made for a
+    ROM without indoor rooms, and our ROMs have the official one. Where only the official patch
+    writes, the pre-indoors bytes come back first; in the room banks they are all 0 (checked
+    against the site's prebuilt MQ ROMs: weeks 1-3 then match them in every room). Without
+    this, week 1 room $53 kept two official wall blocks in MQ."""
+    r = bytearray(rom)
+    room = lambda o: 0x2A <= o >> 15 <= 0x2F
+    for o in ips_bytes(official):
+        if room(o):
+            r[o] = 0
+    for o, x in ips_bytes(path).items():
+        if room(o):
+            r[o] = x
     return bytes(r)
 
 

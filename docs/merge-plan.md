@@ -1360,9 +1360,9 @@ apart from 8 bytes of week 4's room `$7C` that a later patch changed.
   from `$7EFFF4` (used by no week), in `weekswitch.new_stub`. The test flag
   `build_merged.py --options mq,bosses` sets the menu's starting value.
 - **Master Quest rooms** (`tools/rooms.py`). `relocate` plans the MQ versions too:
-  - MQ files get their own dictionary (4083 blocks), in a free window (`$39`).
-  - The MQ tiles (+293) go at the end of the low weeks' 16x16 table.
-  - The 220 MQ layers and the MQ pointer tables go in the slide area.
+  - MQ files get their own dictionary (4072 blocks), in a free window (`$39`).
+  - The MQ tiles (+292) go at the end of the low weeks' 16x16 table.
+  - The 217 MQ layers and the MQ pointer tables go in the slide area.
   - Each week's room setup (`$80:EAD8`, week 4's too) is `JSL` to a stub that loads the
     normal or the MQ tables, dictionary and 16x16 table by the file's bit.
   - Weeks 3 and 4: `$A0:86F0` goes to `$8700` on MQ files (16 bytes rewritten in place; the
@@ -1371,6 +1371,19 @@ apart from 8 bytes of week 4's room `$7C` that a later patch changed.
     144 rooms per week, a save with the MQ bit) matches "our ROM + MQ patch" in all four
     weeks. Against the official originals the same sweep differs in exactly the 63 / 29 /
     48 rooms the patch changes (weeks 3 / 1 / 2).
+  - **Fix (play testing, 2026-12-19):** week 1 room `$53` showed two wall blocks (with
+    collision) that the site's prebuilt MQ ROM doesn't have. The MQ patch replaces the official
+    indoors patch: both are made for a ROM without indoor rooms, and our ROMs have the official
+    one. Where only the official patch writes, the MQ rooms kept its bytes. `mq_rom` now first
+    sets those bytes back to the pre-indoors value. In the room banks that value is 0 in all
+    885/1264/1860 such bytes of weeks 1-3 in the prebuilt ROMs. This needs
+    `patches/indoors/AST_indoors_w1-4.ips`.
+    - Weeks 1-3 now decode the same as the prebuilt MQ ROMs in every room. The week 1 room
+      sweep against the prebuilt matches 144/144.
+    - Week 4 went from 8 differing rooms to 6: `$1A`-`$1D`, `$56`, `$8F`. Layer 2 of `$1B` and
+      `$1C` differs entirely. The prebuilt also differs in bytes the MQ patch itself writes,
+      so it seems to be built from another version of the week 4 patch, or to include other
+      patches. Not resolved: to check in play.
 - **New-game options page** (`tools/newgame.py`). START on the character row opens MASTER
   QUEST / STRONGER BOSSES / START on the same screen:
   - Up/Down move the fairy; Left/Right or A switch; START (or A on START) makes the file;

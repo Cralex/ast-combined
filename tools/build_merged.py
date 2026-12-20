@@ -1847,8 +1847,13 @@ def main():
         import rooms as RM
         mq_dir = f'{ROOT}/patches/mq'
         mq_roms = None
+        off_dir = f'{ROOT}/patches/indoors'
         if all(os.path.exists(f'{mq_dir}/indoors_w{W.week}_MQ.ips') for W in [W4] + lows):
-            mq_roms = [RM.mq_rom(W.rom, f'{mq_dir}/indoors_w{W.week}_MQ.ips') for W in lows + [W4]]
+            if not all(os.path.exists(f'{off_dir}/AST_indoors_w{W.week}.ips') for W in [W4] + lows):
+                sys.exit('Master Quest: patches/indoors/AST_indoors_w1-4.ips (the official indoors '
+                         'patch, which MQ replaces) are needed too')
+            mq_roms = [RM.mq_rom(W.rom, f'{mq_dir}/indoors_w{W.week}_MQ.ips', f'{off_dir}/AST_indoors_w{W.week}.ips')
+                       for W in lows + [W4]]
         rs, mq = RM.relocate(out, W4, lows, st['store'], SL.cpu, mq_roms)
         if mq:
             print(f"Master Quest rooms: their own dictionary (week 4's + {mq['blocks']} blocks), "
