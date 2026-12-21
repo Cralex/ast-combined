@@ -354,10 +354,153 @@ class Sites:
                                                     for w, (_, n) in per.items()) + f' (gate ${g:06X} before ${old:06X})')
 
 
+    # -- week 4 code sites ---------------------------------------------------------------------
+    def gate(self, a_site, old, m16, on, off, kind='jsl', week4=False, what=None):
+        """Week 4's site a_site (bytes old, checked) becomes JSL gate (+NOPs), or JML gate
+        (kind 'jml': the gate ends by jumping back itself). The gate keeps A and P for on/off:
+        on(a) and off(a) emit the patched and the original code (ending in RTL for 'jsl', JML
+        for 'jml'). week4: also require week 4 (a bank shared with other weeks)."""
+        from weekswitch import Asm, BEQ, BNE
+
+        def make(org):
+            a = Asm(org)
+            a(0x08, 0x48, 0xE2, 0x20)                                 # PHP : PHA : SEP #$20
+            self.check(a); a((BEQ, 'off'))
+            if week4:
+                a.long(0xAF, WEEK); a(0xC9, 4, (BNE, 'off'))
+            if m16:
+                a(0xC2, 0x20)
+            a(0x68, 0x28); on(a)                                      # PLA : PLP
+            a('off:')
+            if m16:
+                a(0xC2, 0x20)
+            a(0x68, 0x28); off(a)
+            return a.done()
+        g = self.put(make)
+        op = 0x22 if kind == 'jsl' else 0x5C
+        self.site(4, a_site, old, bytes([op]) + g.to_bytes(3, 'little') + b'\xea' * (len(old) - 4), what or f'${a_site:06X}')
+        self.report.append(f'${a_site:06X} -> ${g:06X}')
+        return g
+
+    def week4_code(self):
+        from weekswitch import Asm, BEQ, BNE, BPL, BMI
+        L = lambda op, addr: (lambda a: a.long(op, addr))
+        RTL = lambda a: a(0x6B)
+
+        def seq(*parts):
+            def f(a):
+                for p in parts:
+                    p(a) if callable(p) else a(*p) if isinstance(p, tuple) else a(p)
+            return f
+        sta349 = bytes.fromhex('8f49f37e')
+        # stores the patch removes (STA $7EF349)
+        self.gate(0x808B14, sta349, True, RTL, seq(L(0x8F, 0x7EF349), RTL))
+        self.gate(0x8CE9B6, sta349, False, RTL, seq(L(0x8F, 0x7EF349), RTL))
+        # stores the patch moves into its routines
+        self.gate(0x82A8D9, bytes.fromhex('858a8d0a04'), False, L(0x5C, self.r8af000 + 0x30),
+                  seq((0x85, 0x8A, 0x8D, 0x0A, 0x04), RTL))
+        self.gate(0x82D008, bytes.fromhex('85a08d8e04'), True, L(0x5C, 0x8AF070),
+                  seq((0x85, 0xA0, 0x8D, 0x8E, 0x04), RTL))
+        self.gate(0x82D99F, bytes.fromhex('af4ec17e'), True, L(0x5C, self.r8af000),
+                  seq(L(0xAF, 0x7EC14E), RTL))
+        self.gate(0x89A897, bytes.fromhex('8fcef37e'), False, L(0x5C, 0x8AF420),
+                  seq(L(0x8F, 0x7EF3CE), RTL))
+        # calls the patch sends elsewhere (the original's target as in the image)
+        for at, new in ((0x82E0FA, 0x8AF0A0), (0x89830D, 0x89F030)):
+            o = self.W[4].image_offset(D.lorom_pc(at))
+            old = bytes(self.out[o:o + 4])
+            assert old[0] == 0x22, f'${at:06X}'
+            m16 = at == 0x82E0FA
+            self.gate(at, old, m16, L(0x5C, new), L(0x5C, int.from_bytes(old[1:], 'little')))
+        # $9B:B7F7 LDA $7EF37C (16-bit): the patch's routine checks the book first
+        self.gate(0x9BB7F7, bytes.fromhex('af7cf37e'), True, L(0x5C, 0x8AF400),
+                  seq(L(0xAF, 0x7EF37C), L(0x5C, 0x9BB7FB)), kind='jml')
+        # $9E:DEB8 (shared): LDA $7EF3CE -> LDA $7EF357
+        self.gate(0x9EDEB8, bytes.fromhex('afcef37e'), False, seq(L(0xAF, 0x7EF357), RTL),
+                  seq(L(0xAF, 0x7EF3CE), RTL), week4=True)
+
+        def branch(op_load, cond, taken, fall, patched):
+            """A load (+ compare) then a branch the patch changes: patched 'nop' (never
+            taken), or a function emitting its own code."""
+            def off(a):
+                op_load(a); a((cond, 't'), 0x5C, fall & 0xFF, fall >> 8 & 0xFF, fall >> 16)
+                a('t:'); a.long(0x5C, taken)
+            def on(a):
+                if patched == 'nop':
+                    op_load(a); a.long(0x5C, fall)
+                else:
+                    patched(a)
+            return on, off
+        # $87:B0A4 LDA $1E1A : BNE $B0AF (shared) -> no branch
+        on, off = branch(lambda a: a(0xAD, 0x1A, 0x1E), BNE, 0x87B0AF, 0x87B0A9, 'nop')
+        self.gate(0x87B0A4, bytes.fromhex('ad1a1ed006'), False, on, off, kind='jml', week4=True)
+        # $88:9183 LDA $0394,X : BEQ $91A2 (shared) -> no branch
+        on, off = branch(lambda a: a(0xBD, 0x94, 0x03), BEQ, 0x8891A2, 0x889188, 'nop')
+        self.gate(0x889183, bytes.fromhex('bd9403f01a'), False, on, off, kind='jml', week4=True)
+        # $9F:A284 LDA $7EF349 : CMP #$01 : BEQ $A2C9 -> no branch
+        on, off = branch(lambda a: (a.long(0xAF, 0x7EF349), a(0xC9, 0x01)), BEQ, 0x9FA2C9, 0x9FA28C, 'nop')
+        self.gate(0x9FA284, bytes.fromhex('af49f37ec901f03d'), False, on, off, kind='jml')
+        # $9F:A05D LDA $7EF349 : CMP #$01 : BEQ $A0B0 -> JSL $87F7A0 : BNE $A0B0
+        def a05d(a):
+            a.long(0x22, 0x87F7A0); a((BNE, 'tt')); a.long(0x5C, 0x9FA065); a('tt:'); a.long(0x5C, 0x9FA0B0)
+        _, off = branch(lambda a: (a.long(0xAF, 0x7EF349), a(0xC9, 0x01)), BEQ, 0x9FA0B0, 0x9FA065, None)
+        self.gate(0x9FA05D, bytes.fromhex('af49f37ec901f04b'), False, a05d, off, kind='jml')
+        # $89:867A REP #$20 : LDA $8AEAE1,X : JSL $8AEB8C (8-bit A on entry)
+        def p867a(a):
+            import options as OP
+            a(0x08, 0xE2, 0x20); a.long(0x22, self.read); a(0x29, OP.MQ, (BNE, 'mq'), 0x28)
+            a.long(0x22, 0x8AF430); a.long(0x22, 0x89F010); a.long(0x5C, 0x898684)
+            a('mq:', 0x28); a.long(0x22, self.r89f010_mq); a.long(0x22, 0x8AEB8C); a.long(0x5C, 0x898684)
+        self.gate(0x89867A, bytes.fromhex('c220bfe1ea8a228ceb8a'), False, p867a,
+                  seq((0xC2, 0x20), L(0xBF, 0x8AEAE1), L(0x22, 0x8AEB8C), L(0x5C, 0x898684)), kind='jml')
+        # $A0:9000 CPX #$000E : BNE $9008 (16-bit): the patch first runs its $9040
+        def tail(a):
+            a(0xE0, 0x0E, 0x00, (BNE, 'nx')); a.long(0x5C, 0xA09005); a('nx:'); a.long(0x5C, 0xA09008)
+        def a9000(a):
+            a(0x48, 0xA5, 0xA0, 0xC9, 0x1D, 0x00, (BNE, 'skip'))
+            a(0xA9, 0xE2, 0x08); a.long(0x8F, 0x7E35E0); a(0xA9, 0xE1, 0x08); a.long(0x8F, 0x7E35E2)
+            a('skip:', 0x68); tail(a)
+        self.gate(0xA09000, bytes.fromhex('e00e00d0'), True, a9000, tail, kind='jml')
+        self.room_list()
+
+    def room_list(self):
+        """$87:94EB LDX #$0020 : LDA $A0 : CMP $9F96D2,X ... (16-bit): the patch adds an entry
+        (LDX #$0022, $9F:96F4 = $1D; that byte also starts the table at $9F:96F4, so it stays
+        and an Item Fix copy of the list is used). Weeks 3-4 share $87 and the site is already a
+        per-week hook: the gate goes before it."""
+        from weekswitch import Asm, BEQ, BNE, BPL
+        o = self.W[4].image_offset(D.lorom_pc(0x8794EB))
+        assert self.out[o] == 0x5C, '$87:94EB is not a hook'
+        old = int.from_bytes(self.out[o + 1:o + 4], 'little')
+        off = self.P[4]['official']
+        lst = bytearray(self.W[4].rom[D.lorom_pc(0x9F96D2):D.lorom_pc(0x9F96D2) + 0x24])
+        for i in range(0x24):
+            q = D.lorom_pc(0x9F96D2) + i
+            for v in self.P[4].values():
+                assert v.get(q, lst[i]) == off.get(q, lst[i])
+            lst[i] = off.get(q, lst[i])
+        assert lst[0x22] == 0x1D
+        t = self.put(lambda org: bytes(lst))
+
+        def make(org):
+            a = Asm(org)
+            a(0x08, 0xE2, 0x20); self.check(a); a((BEQ, 'old'))
+            a.long(0xAF, WEEK); a(0xC9, 4, (BNE, 'old'), 0x28)
+            a(0xA2, 0x22, 0x00, 0xA5, 0xA0)                           # LDX #$0022 : LDA $A0
+            a('l:'); a.long(0xDF, t); a((BEQ, 'found'), 0xCA, 0xCA, (BPL, 'l')); a.long(0x5C, 0x8794FA)
+            a('found:'); a.long(0x5C, 0x879548)
+            a('old:', 0x28); a.long(0x5C, old)
+            return a.done()
+        g = self.put(make)
+        self.out[o + 1:o + 4] = g.to_bytes(3, 'little')
+        self.report.append(f'room list $87:94EB -> ${g:06X} (before ${old:06X}), list at ${t:06X}')
+
+
 def install_sites(out, weeks, P, alloc, read_opts):
     S = Sites(out, weeks, P, alloc, read_opts)
     S.routines()
     S.cc71()
     S.item_address()
     S.chests()
+    S.week4_code()
     return S.report
