@@ -16,11 +16,18 @@ This module is the loop itself, which is what changes when a week ends:
   sets $7EF3CE = 1 instead of starting the ending ($A0:8BF3). A copy of the patched 60 bytes
   runs for files with the option.
 
-Not here yet: the hidden clock (HUD edits in bank $8A and the minute chime at $80:8AB3) and the
-small $B8:86B7 table change (docs/merge-plan.md 5ad).
+- The subtitles. $B8:8500 is the broadcast's subtitle schedule: one word per minute and quarter
+  minute (index minute*4 + quarter; $9000 = none, else the subtitle's picture in bank $B8), read
+  at $B8:8097 with the byte index from $7FFFA0. The patch takes out minute $37's subtitles (the
+  "one minute left" lines), which would otherwise play again in every looped minute, and in
+  week 1 moves the first of them to the end of minute $36. Here the reader's LDA $7FFFA0 becomes
+  a JSL to a stub that, for files with the option, turns a changed index into one of the
+  original table's indexes with the patched value.
+
+The hidden clock is tools/hud.py.
 """
 import dis65816 as D
-from weekswitch import Asm, BEQ, BCC
+from weekswitch import Asm, BEQ, BCC, BNE, BRA, JMP
 import options as OP
 from rooms import ips_bytes
 from bosses import cpu
@@ -35,6 +42,10 @@ A0_BLOCK = (0xA08B97, 60)                       # week 4: the time-out ending's 
 HEAD = bytes.fromhex('e230') + bytes.fromhex('8fffff7f8ffff47e8fff2470c938')
 FLAG = {1: (0x7EF37C, 0x03), 2: (0x7EF37C, 0x0F), 3: (0x7EF37C, 0x3F), 4: (0x7EF0B5, 0x08)}
 # opcodes the A0 block uses, for moving its long addresses: opcode -> length
+SUB_TABLE = 0xB88500
+SUB_READER = bytes.fromhex('afa0ff7fc230aa8b4bab')   # LDA $7FFFA0 : REP #$30 : TAX : PHB : PHK : PLB
+SUB_INDEX = 0x7FFFA0
+WEEK = 0x7FFFF9
 BLOCK_OPS = {0xAF: 4, 0x8F: 4, 0x22: 4, 0xC9: 2, 0xA9: 2, 0xD0: 2, 0x90: 2, 0x80: 2, 0x28: 1, 0x6B: 1}
 
 
@@ -142,4 +153,58 @@ def install(out, weeks, alloc, read_opts, root, address):
     s = put(block_stub)
     out[o:o + 4] = b'\x5c' + s.to_bytes(3, 'little')
     report.append(f'week 4: $A0:8B97 -> ${s:06X} (the time-out ending only after Ganon)')
+    report += subtitles(out, weeks, P, put, read_opts)
+    return report
+
+
+def subtitles(out, weeks, P, put, read_opts):
+    """The subtitle schedule's changes (module docstring). Returns report lines."""
+    t, n = D.lorom_pc(SUB_TABLE), 0x38 * 4
+    pairs = {}
+    for W in weeks:
+        word = lambda r, k: r[t + 2 * k] | r[t + 2 * k + 1] << 8
+        new = bytearray(W.rom)
+        for o, v in P[W.week].items():
+            if t <= o < t + 2 * n:
+                new[o] = v
+        orig = [word(W.rom, k) for k in range(n)]
+        changed = [k for k in range(n) if word(new, k) != orig[k]]
+        pairs[W.week] = []
+        for k in changed:
+            v = word(new, k)
+            j = next((j for j in range(n) if orig[j] == v), None)
+            assert j is not None, f'timeless: week {W.week}: subtitle ${v:04X} not in the table'
+            pairs[W.week].append((2 * k, 2 * j))
+    if not any(pairs.values()):
+        return []
+
+    def stub(org):                               # JSL from $B8:8097, replaces LDA $7FFFA0 (16-bit A)
+        a = Asm(org)
+        a(0x08, 0xE2, 0x20)                      # PHP : SEP #$20
+        a.long(0x22, read_opts); a(0x29, OP.TIMELESS, (BNE, 'on'), (JMP, 'plain'), 'on:')
+        for w, ps in pairs.items():
+            if not ps:
+                continue
+            a.long(0xAF, WEEK); a(0xC9, w, (BNE, f'not{w}'), 0xC2, 0x20)
+            a.long(0xAF, SUB_INDEX)
+            for i, (k, j) in enumerate(ps):
+                a(0xC9, k & 0xFF, k >> 8, (BNE, f'n{w}_{i}'), 0xA9, j & 0xFF, j >> 8, (BRA, 'out'), f'n{w}_{i}:')
+            a((JMP, 'out'), f'not{w}:')
+        a('plain:', 0xC2, 0x20); a.long(0xAF, SUB_INDEX)
+        a('out:', 0x28, 0x6B)                    # PLP : RTL
+        return a.done()
+    s = put(stub)
+    report, done = [], set()
+    for W in weeks:
+        i = W.rom.find(SUB_READER, t & ~0x7FFF, (t | 0x7FFF) + 1)
+        assert i >= 0 and W.rom.count(SUB_READER) == 1, f'timeless: week {W.week}: subtitle reader'
+        o = W.image_offset(i)
+        if o in done:                            # a shared copy, hooked already
+            report.append(f'week {W.week}: subtitles (shared reader)')
+            continue
+        if o is None or bytes(out[o:o + len(SUB_READER)]) != SUB_READER:
+            raise SystemExit(f'timeless: week {W.week}: subtitle reader not in the image')
+        done.add(o)
+        out[o:o + 4] = b'\x22' + s.to_bytes(3, 'little')
+        report.append(f'week {W.week}: subtitles at ${cpu(o):06X}: ' + ', '.join(f'{k:03X}->{j:03X}' for k, j in pairs[W.week]))
     return report

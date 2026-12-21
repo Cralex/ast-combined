@@ -1461,9 +1461,12 @@ week's goal is done. Option bit `TIMELESS` (`$04`), the third item on the new-ga
 3. **The hidden clock**: bank `$8A` HUD code (about 14 places: the clock's tile writes become
    NOPs or blank tiles, the magic meter's buffer cells move up into the clock's place, and its
    tile rows) and the minute chime (`$80:8AB3`: `LDA #$06` becomes `#$00`).
-4. **A `$B8:86B7` table change** (7 / 4 / 3 bytes in weeks 1 / 2 / 4). It removes a few tile
-   entries from a table of tile pairs; I did not find what reads it (nothing in the original
-   reads it in 900 frames of week 1 play). The "clock visible" version has it too.
+4. **A `$B8:86B7` table change** (7 / 4 / 3 bytes in weeks 1 / 2 / 4). `$B8:8500` is the
+   broadcast's subtitle schedule (one word per minute and quarter minute, index minute*4 +
+   quarter, `$9000` = none, read at `$B8:8097`). The change takes out minute `$37`'s subtitles
+   (the "one minute left" lines); week 1 moves the first of them to the end of minute `$36`.
+   Week 3 has none at minute `$37`. (I first took it for a tile table and left it out, and the
+   warning replayed in every looped minute.)
 
 **Done: 1 and 2** (`tools/timeless.py`). The first instruction of each week's `$80:F930`
 becomes a JML to a stub. With the file's option on, minute `$38` or later and the goal not done,
@@ -1491,8 +1494,14 @@ DMA at `$80:8D29` (same bytes in every week).
   blanks the TIME label and digits (`$16CA`, `$170A`, `$174A` rows) when the option is on.
   Shared bank `$8A` copies are hooked once.
 - *Chime:* the minute chime (`LDA #$06 : STA $012E` at `$80:8AB2`) is skipped when on.
-Checked with screenshots in weeks 1 and 4, option on and off. The `$B8:86B7` table of the patch
-is still not done (reader not found, probably cosmetic).
+Checked with screenshots in weeks 1 and 4, option on and off.
+
+**Subtitles (4, `tools/timeless.py`).** The reader's `LDA $7FFFA0` (the byte index) becomes a
+JSL to a stub: with the option on it maps each index the patch changed (by week, `$7FFFF9`) to
+an index of the original table with the patched value. Checked in week 1 from minute `$37`
+(poked) through the loop tick and about 3800 frames: option on, no subtitles in the looped minute,
+as in the prebuilt Timeless ROM (before the fix the minute's three subtitles played again each
+loop); option off (minute `$30`), the same subtitles at the same times as the original.
 **Regression** (option off): the same as before Timeless. Rooms 144/144 in weeks 1-3, week 4
 lockstep 1700/1700, and the exit differences are the same unstable third value as in 5ac.
 
