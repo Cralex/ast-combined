@@ -410,3 +410,113 @@ def check(out, WN):
             want = [orig.final_block(b) for b in orig.layer(orig.layers[li][r])]
             bad += got != want
     return bad
+
+
+def room_patch(rom, patch):
+    """rom with the bytes of patch ({offset: byte}) that fall in the room banks $AA-$AF."""
+    r = bytearray(rom)
+    for o, x in patch.items():
+        if 0x2A <= o >> 15 <= 0x2F:
+            r[o] = x
+    return bytes(r)
+
+
+def unused_writes(base, new):
+    """Room-bank bytes that differ between base and new and are neither in one of new's layers
+    nor in the dictionary entry of a block a layer uses (expected: none, or only dictionary
+    entries of blocks no room uses)."""
+    W = Week(new)
+    blocks, _ = W.used()
+    d = snes_pc(DICT)
+    ok = set()
+    for b in blocks:
+        ok.update(range(d + 8 * b, d + 8 * b + 8))
+    for L in W.layers:
+        for a in L:
+            p = snes_pc(a)
+            ok.update(range(p, p + 0x200))
+    lo, hi = D.lorom_pc(0xAA8000), D.lorom_pc(0xAFFFFF) + 1
+    return [i for i in range(lo, hi) if base[i] != new[i] and i not in ok and not d <= i < d + 0x8000]
+
+
+def install_variants(out, W4, roms, window, store, cpu, alloc, read_opts, bits):
+    """Week 4 rooms for option combinations beyond normal and MQ (Item Fix: tools/itemfix.py).
+    roms: [(rom, test)] in order of priority, test = (mask, value) on the option bits; the first
+    match wins, else week 4's room setup goes on as before (normal or MQ). They share one
+    dictionary in window (week 4's blocks, then theirs) and week 4's own 16x16 table (they may
+    need no tiles week 4 lacks). Returns (stub CPU address, report dict, tables for check)."""
+    from weekswitch import Asm, BNE, BEQ, JMP
+    nb4, nt4, blocks, tiles, maps = plan(W4.rom, [r for r, _ in roms])
+    if tiles:
+        raise SystemExit(f'rooms: the week 4 variants need {len(tiles)} tiles week 4 lacks')
+    p = D.lorom_pc(DICT)
+    dic = bytes(W4.rom[p:p + 8 * nb4]) + b''.join(b''.join(t.to_bytes(2, 'little') for t in blk) for blk in blocks)
+    assert len(dic) <= 0x8000
+    o = 0x400000 + window * 0x10000 + 0x8000
+    assert out[o:o + 0x8000] == b'\xdb' * 0x8000, f'window ${window:02X} is not free'
+    out[o:o + len(dic)] = dic
+    placed_data, own_kb, tables = {}, 0, []
+    for (rom, _), layer_map in zip(roms, maps):
+        placed = {}
+        for a, (kind, v) in layer_map.items():
+            if kind == 'w4':
+                placed[a] = v | 0x800000
+                continue
+            data = b''.join(n.to_bytes(2, 'little') for n in v)
+            if data not in placed_data:
+                f = store.alloc(len(data))
+                if f is None:
+                    raise SystemExit('rooms: no free space for a week 4 variant layer')
+                out[f:f + len(data)] = data
+                placed_data[data] = cpu(f); own_kb += len(data)
+            placed[a] = placed_data[data]
+        t = b''.join(placed[a].to_bytes(3, 'little') for L in Week(rom).layers for a in L)
+        fo, tc = alloc(len(t))
+        out[fo:fo + len(t)] = t
+        tables.append(tc)
+    # week 4's room setup: JSL stub : RTS (install_mq); its JSL now goes here first
+    q = W4.file_offset(D.lorom_pc(LOADER))
+    assert out[q] == 0x22 and out[q + 4] == 0x60, 'week 4 room setup (install_mq first)'
+    prev = int.from_bytes(out[q + 1:q + 4], 'little')
+    s = bytes(W4.rom[D.lorom_pc(LOADER):D.lorom_pc(LOADER) + 0x35])
+    tab, tab_bank = s[0x2B] | s[0x2C] << 8, s[0x30]
+
+    def stub(org):                  # M/X 16-bit, as the setup runs
+        a = Asm(org)
+        a(0xDA, 0xA5, 0xA0, 0x29, 0xFF, 0x00, 0x85, 0x00, 0x0A, 0x18, 0x65, 0x00, 0xAA)   # X = room * 3
+        for i, (_, (mask, val)) in enumerate(roms):
+            a.long(0x22, read_opts); a(0x29, mask, 0x00, 0xC9, val, 0x00, (BNE, f'n{i}'))
+            l1 = tables[i]; l2 = l1 + 3 * ROOMS
+            for t, d in ((l1, 0x08), (l1 + 2, 0x0A), (l2, 0x0C), (l2 + 2, 0x0E)):
+                a.long(0xBF, t); a(0x85, d)
+            a((JMP, 'common'), f'n{i}:')
+        a(0xFA); a.long(0x5C, prev)                                 # PLX : the normal/MQ stub
+        a('common:', 0xA9, 0x00, 0x80, 0x85, 0x7C, 0xA9, window, 0x00, 0x85, 0x7E)
+        a(0xA9, tab & 0xFF, tab >> 8, 0x85, 0xB7, 0xA9, tab_bank, 0x00, 0x85, 0xB9, 0xFA, 0x6B)
+        return a.done()
+    n = len(stub(0x808000))
+    fo, org = alloc(n)
+    out[fo:fo + n] = stub(org)
+    out[q + 1:q + 4] = org.to_bytes(3, 'little')
+    return org, dict(blocks=len(blocks), own=len(placed_data), own_kb=own_kb // 1024, window=window), \
+        dict(tables=tables, dict_ptr=window << 16 | 0x8000, tab=tab_bank << 16 | tab)
+
+
+def check_variants(out, info, roms):
+    """Decode every layer of each variant as install_variants' stub loads it; compare with the
+    variant ROMs. Returns the number of mismatching layers (0 expected)."""
+    def r16(a):
+        f = image_offset(a)
+        return out[f] | out[f + 1] << 8
+    bad = 0
+    for rom, tbl in zip(roms, info['tables']):
+        W = Week(rom)
+        for li in range(2):
+            for r in range(ROOMS):
+                q = image_offset(tbl + 3 * (li * ROOMS + r))
+                ptr = out[q] | out[q + 1] << 8 | out[q + 2] << 16
+                got = [tuple(tuple(r16(info['tab'] + ((r16(info['dict_ptr'] + 8 * r16(ptr + 2 * i) + 2 * k) * 8) & 0xFFFF) + 2 * j)
+                                   for j in range(4)) for k in range(4)) for i in range(256)]
+                want = [W.final_block(b) for b in W.layer(W.layers[li][r])]
+                bad += got != want
+    return bad

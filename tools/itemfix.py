@@ -155,3 +155,27 @@ def install_text(out, weeks, P, alloc, read_opts):
     out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea\xea\xea'
     return [f'text: week {w}: messages ' + ', '.join(str(i) for i, _ in p) for w, p in lists.items()] + \
            [f'text: hook at $8E:993C -> ${s:06X}']
+
+
+def install_rooms(out, W4, P, mq4, store, cpu, alloc, read_opts):
+    """Week 4's Item Fix rooms (official and MQ), in a free window. mq4: week 4's MQ ROM
+    (rooms.mq_rom). Returns report lines."""
+    import rooms as RM
+    import options as OP
+    off = RM.room_patch(W4.rom, P[4]['official'])
+    mq = RM.room_patch(mq4, P[4]['mq'])
+    for name, base, new in (('official', W4.rom, off), ('MQ', mq4, mq)):
+        stray = RM.unused_writes(base, new)
+        if stray:
+            raise SystemExit(f'item fix: week 4 {name}: {len(stray)} room-bank bytes outside the rooms and the dictionary')
+    spare = [w for w in range(0x3F, 0, -1) if out[0x400000 + w * 0x10000 + 0x8000:0x400000 + w * 0x10000 + 0x10000] == b'\xdb' * 0x8000]
+    if not spare:
+        raise SystemExit('item fix: no free window for the rooms dictionary')
+    both = OP.ITEMFIX | OP.MQ
+    roms = [(mq, (both, both)), (off, (both, OP.ITEMFIX))]
+    stub, rep, info = RM.install_variants(out, W4, roms, spare[0], store, cpu, alloc, read_opts, both)
+    bad = RM.check_variants(out, info, [r for r, _ in roms])
+    if bad:
+        raise SystemExit(f'item fix: {bad} week 4 room layers decode differently')
+    return [f"rooms: week 4 (official and MQ): dictionary in window ${rep['window']:02X} (week 4's + "
+            f"{rep['blocks']} blocks), {rep['own']} own layers ({rep['own_kb']} KB), setup ${stub:06X}"]

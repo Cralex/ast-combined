@@ -1909,6 +1909,11 @@ def main():
                     print('item fix: ' + line)
             for line in IF.install_text(out, [W4] + lows, P_IF, alloc_st, read):
                 print('item fix: ' + line)
+            if mq:
+                for line in IF.install_rooms(out, W4, P_IF, mq_roms[-1], st['store'], SL.cpu, alloc_st, read):
+                    print('item fix: ' + line)
+            else:
+                print('item fix: rooms need patches/mq/ too, left out')
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:
