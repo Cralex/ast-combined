@@ -28,6 +28,7 @@ LOOP_HOOK = 0x856C       # LDA $0021 : AND #$0010 (6 bytes) : BEQ : JMP $8610 (S
 NEW_START = 0x8610       # START: weekswitch's new-file stub, then the file is made
 KEY_TEST = 0x8577        # the character row's direction test (tools/mascots.py)
 LOOP = 0x8569            # JSR $8800 (tilemap upload, frame wait)
+MENU_BASE = None         # file offset of $A4:8000, set by install (its hook hides find_menu's bytes)
 
 # 6 wide, 1 inside, 7 outline, like the font's other letters
 GLYPHS = {
@@ -72,8 +73,9 @@ def find_menu(out):
 def install(out, alloc, draw):
     """alloc(size) -> (file offset, CPU address); draw: tools/mascots.py's character row
     routine (JSL, A = character). Returns the hook's CPU address."""
+    global MENU_BASE
     fnt = font()
-    base = find_menu(out)
+    base = MENU_BASE = find_menu(out)
     cpu = lambda o: ((0x80 | o >> 16) if o < 0x400000 else ((o - 0x400000) >> 16)) << 16 | (o & 0xFFFF)
     a4 = cpu(base) & 0xFF0000
     tiles = base + 0x1000                  # $A4:9000: the menu's tiles

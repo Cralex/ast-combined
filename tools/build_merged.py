@@ -1688,6 +1688,12 @@ def build(W4, lows, hooked, pack):
         print(report)
         import newgame as NG
         print(f'new-game options page: menu loop hook ${NG.install(out, alloc_ws, draw):06X}')
+        # the OPTIONS page on the saved-file menu, and the cartridge's language (tools/optionspage.py)
+        import optionspage as OPG
+        import lang as LG
+        LANGS = ['en'] + list(LG.load(ROOT))
+        read_lang, lang_change = OPG.install(out, alloc_ws, LANGS)
+        print(f"options page: languages {' '.join(LANGS)}; language read ${read_lang:06X}, change slot ${lang_change:06X}")
     else:
         print('mascots: patches/mascots/ not found, left out')
     # the witch's line at the end of weeks 1-3 (tools/text.py)
