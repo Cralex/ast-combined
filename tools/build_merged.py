@@ -1544,6 +1544,9 @@ def allocate(W4, lows, pack=True):
     return len([w for w in occ if w < 0x80])
 
 
+LANG_SETUP = {}     # build() -> main(): the language read stub and the OPTIONS page's languages
+
+
 def build(W4, lows, hooked, pack):
     """One attempt: week 4 in place, the low weeks in windows, sharing their identical banks
     and the banks in hooked {bank: set of low weeks}. Returns (out, failures, bad_alias,
@@ -1676,6 +1679,7 @@ def build(W4, lows, hooked, pack):
     ends = [W.file_offset(D.lorom_pc(WS.END_SITE)) for W in lows]
     default = 1 if any(W.week == 1 for W in lows) else (lows[0].week if lows else 4)
     import mascots as MC
+    LANG_SETUP.clear()
     ws = WS.install(out, alloc_ws, resets, nmis, irqs, ends, default, len(lows) + 1, BOOT, MC.available(ROOT))
     print('week switch: ' + ' '.join(f'{k} ${v:06X}' if v > 255 else f'{k} {v}' for k, v in ws.items())
           + (f'; always boots week {BOOT}' if BOOT else f'; new game: week {default}'))
@@ -1691,8 +1695,9 @@ def build(W4, lows, hooked, pack):
         # the OPTIONS page on the saved-file menu, and the cartridge's language (tools/optionspage.py)
         import optionspage as OPG
         import lang as LG
-        LANGS = ['en'] + list(LG.load(ROOT))
+        LANGS = ['en'] + [l for l in LG.SUPPORTED if l in LG.load(ROOT)]
         read_lang, lang_change = OPG.install(out, alloc_ws, LANGS)
+        LANG_SETUP.update(read=read_lang, langs=LANGS)
         print(f"options page: languages {' '.join(LANGS)}; language read ${read_lang:06X}, change slot ${lang_change:06X}")
     else:
         print('mascots: patches/mascots/ not found, left out')
@@ -1922,6 +1927,11 @@ def main():
                     print('item fix: ' + line)
             else:
                 print('item fix: rooms need patches/mq/ too, left out')
+        # translations, by the cartridge's language (tools/lang.py)
+        if len(LANG_SETUP.get('langs', [])) > 1:
+            import lang as LG
+            for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs']):
+                print('languages: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:

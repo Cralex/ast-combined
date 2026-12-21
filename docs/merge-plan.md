@@ -1585,6 +1585,74 @@ the week (`$7FFFF9`).
   Play testing (book chests, shovel, cape cave, boomerang, objective screen, the week 4 ending
   with Timeless) is left to the user.
 
+## 5af. Translations, switchable at will (2026-12-20, in progress)
+
+**Decided with the user.** Dialogue, menus, fonts and in-game text graphics of every available
+translation, with the language switchable at will (it touches no save data). The slideshow
+pictures (intro and sublines, `$C0+`) and the end-of-week screens (`$B2-$B7`) stay English: the
+French and German pictures alone need about 2.9 MB and the image has about 2.1 MB free.
+Translated slideshows, end screens and title screens (Japanese: Conn's or Darkshade's) are for
+later, as **build options** (one language's pictures per image).
+
+**Patches** (in `patches/`, read in memory from the zips, never extracted; `tools/lang.py`):
+Spanish (`ast_trans_esp.zip`), French (`ast_trans_fr.zip`, "Version originale"; its MQ set
+differs only outside the dialogue, so it adds no lines), German v2 (`ger_translation_v2.zip`,
+not `old_v1`) and the Japanese kanji restore (`ast_restore_japa.zip`). All are IPS files for
+headered copies of the official ROMs. Our ROMs are a slightly newer base (probably the site's
+bugfix patch: a routine at `$BC:FF00` and one at `$83:F000` with hooks at `$80:D4BA`,
+`$82:F4BB`, `$87:AEA7`, `$8D:AA63`). French, German and Japanese overwrite or revert these;
+those writes are dropped and ours kept. German's room-bank writes (`$AA-$AF`) are an older
+indoors version, not translation, and are dropped too. `python3 tools/lang.py` prints the
+inventory: every changed byte, grouped into runs and classed (text, font, sheet, code, ...).
+
+**The setting.** `$1E14-$1E17` in save RAM: `'L' 'G' n ~n`, outside the file records, so
+ERASE keeps it. A fresh cartridge reads as 0 (English). `optionspage.read_stub` returns it in
+A (0 unless the record checks out and n is below the number of built languages). It is changed
+on the OPTIONS page, the third item of the saved-file menu (START / ERASE / OPTIONS):
+LANGUAGE cycles with Left/Right/A through the built languages (ENGLISH, ESPAÑOL, FRANÇAIS,
+DEUTSCH, NIHONGO, in the menu font with a tilde and a cedilla tile added), BACK or START/B
+closes it. `tools/optionspage.py`; the page saves and restores rows 10-22 of the menu
+(`$1800-$1B3F` in save RAM as scratch). The page lists only the languages `lang.SUPPORTED`
+handles so far.
+
+**Spanish** (done). No code changes in the patch; four kinds of data, each switched by a gate
+that reads the language:
+- Text (`$BC`, 364 messages, the same format and count as English, the same in all four
+  weeks): every message is placed in the slide area and a pointer table (364 x 3 bytes) built
+  per language and week (deduplicated: one table). Both copies of the renderer's message setup
+  (`$8E:993C` for weeks 3-4, `$A7:993C` for weeks 1-2) JSL a stub that runs the original
+  instructions (or Item Fix's stub, where that sits) and then, for a language other than
+  English, points `[$04]` at the language's message `$1CF0`.
+- Dialogue font (`$BE:8000`, glyphs of chars `$00-$5F`, widths at `$BE:8C00`): one copy of
+  `$BE:8000-8CFF` per language. Gates at `$8E:9E1C` (glyph pointer; chars `$60+`, such as the
+  space `$FF` at `$BE:9FE0`, keep `$BE`'s glyphs, as `$BE:8D00+` holds other data that differs
+  per week) and `$8E:9E2B` (width), in both copies.
+- Graphics sheets `$71/$72/$DC/$DD/$DE` (three streams: the HUD and menu labels VIDA, OBJE,
+  TABLAS and the item names such as ARCO Y FLECHAS). The sheet loaders read the table at
+  `$8E:8000` at two entries, `$8E:97F1` (Y = sheet) and `$8E:97D4` (Y + `$73` = sheet); both
+  are already JML hooks to per-week stubs in both copies, and a gate goes in front of each: for
+  a changed sheet it sets `[$C8]` to the language's stream and goes on to the decompressor at
+  `$9800`.
+- `$A3:8000` (week 1 only, read at `$8A:C4A5` through the table at `$8D:E02E`): a gate swaps in
+  the language's table and strings. Not seen read in play so far; kept so every changed byte
+  is handled.
+- The build asserts that every byte the patch changes (below the slide area) is covered by one
+  of these.
+
+**Checks (Spanish).**
+- Jump test of the text stub (both copies): in each week, Spanish gives the patched original's
+  message bytes; English, and a message number past the end, leave `[$04]` alone; registers,
+  stack and `$7F1200` as before.
+- In play (`--boot 1/2/3/4`, a save with LANG = Spanish, messages shown by setting `$1CF0` and
+  mode `$0A`): messages 42, 190 and 324 are pixel-identical to the Spanish-patched original in
+  weeks 1 and 4 (text box area); weeks 2 and 3 show the same Spanish text. The pause menu and HUD
+  match the Spanish original (OBJE, TABLAS, ARCO Y FLECHAS, VIDA).
+- English: the boxes match the English original; the regression below.
+
+**Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
+languages keep their own translation of the original line. Item Fix's eight messages are
+English in every language until step 7 of the plan.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1601,8 +1669,8 @@ the week (`$7FFFF9`).
 2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
    (8-11% of each low week's code), probably too little to notice.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
-   5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); next are
-   translations (the flute line). Mascots:
+   5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
+   are under way (5af: Spanish done; French, Japanese, German next). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.
