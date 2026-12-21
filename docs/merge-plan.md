@@ -1649,7 +1649,7 @@ that reads the language:
   match the Spanish original (OBJE, TABLAS, ARCO Y FLECHAS, VIDA).
 - English: the boxes match the English original; the regression below.
 
-**French** (in progress).
+**French** (done, but for the file screens and subtitles).
 - Done: text (364 messages; the patch's text ends at `$FE9F`, so the walk counts messages),
   font, `$A3` item names, sheets `$53` and `$78`, and the patch's glyph fix-up: our base's
   routine at `$97:9000` (fix-ups after a decompression) gets a gate that, in French, goes on to
@@ -1661,12 +1661,35 @@ that reads the language:
   (`$9C:C0F1`, `$BD:FF00`: our pointer tables don't use the builder); our base's `$BC:FF00`
   routine, which the patch moves to `$BD:FFC0` (asserted identical) with its call at
   `$8E:9E54`; `$97:900C` (a branch into NOPs either way).
-- Still to do (`lang.DEFERRED`): the pause menu and HUD labels (`$8A` tilemaps and code,
-  routines in `$86`, new tiles in `$AF:C000` uploaded at `$8E:93A2`), the file screens
-  (`$A4`-`$A6`, `$A8`), `$B1`, and the subtitles (`$B8`).
-- Checks so far: messages 42, 190, 324 pixel-identical to the French-patched original in weeks 1
-  and 4 (text box); Spanish unchanged; English play screen, text box and pause menu
-  pixel-identical to the English original (week 4).
+- Pause menu, dungeon map and HUD (TEMPS, VIES, TABLETTES, EQUIPEMENT, the action words,
+  PALAIS 1, the floor labels). The patch changes tables in `$8A` (read with the data bank set
+  to `$8A`), straight-line tile writes in `$8A` code, and adds `$1800` bytes of tiles that its
+  `$AF:A000` uploads to VRAM `$7000` at `$8E:93A2`, before the RAW sheets go up behind them.
+  - Each copy of `$8A` (week 4's, shared by week 3; week 1's in window `$96`, shared by week 2)
+    gets a twin in a spare window (`$36`, `$37`): the image's bank with the patch's bytes. Every
+    `PHB : PHK : PLB` in `$8A` (16 per copy) becomes a gate that sets the data bank to the twin
+    in French (`PEA : PLB : PLB`); the instruction after it goes along (a final `JSR` as
+    `PEA return-1 : JML`, so its RTS comes back to `$8A`). At `$8A:E63F` a branch lands on the
+    `JSR`, so that gate takes the `REP #$30` before the `PHB` instead. A window keeps WRAM
+    (`$0000-$1FFF`) and the registers in reach of the data bank.
+  - The HUD's tilemap is copied by `MVN $7E,$8A` (`$8A:E636`): a gate swaps the source bank.
+  - Seven runs of `LDA #tile : STA` (`lang.MENU_CODE`) get gates with both versions.
+  - The tiles: a gate at `$8E:93A2` (both copies) calls a copy of the patch's routine. That
+    routine's 16-bit `STA $4301` also clears `$4302`, the source address's low byte (harmless
+    at the patch's `$AF:C000`), so the copy of the tiles is page-aligned.
+- Dropped as well: the patch's overworld map tweaks (`lang.MAP_CODE`, routines in `$86`).
+  They show no text and the patch's map is pixel-identical to the English original's: closing
+  the map with B alone skips `$82:E0A5`, a blank tile goes to VRAM `$47E0` when it opens, and
+  something is drawn 4 pixels further while it blinks.
+- Still to do (`lang.DEFERRED`, decided with the user 2026-12-21: later): the file screens
+  (`$A4`-`$A6`; `$A6` reads the save at `$70:201C`), the intro credits (`$A8`, a build option
+  with the slideshows), `$B1:F568` (1 byte, not identified), and the broadcast subtitles (`$B8`).
+- Checks: messages 42, 190, 324 pixel-identical to the French-patched original in weeks 1 and 4
+  (text box). Week 4: play screen (HUD) pixel-identical to the French original, pause menu too
+  except a few background pixels (the room behind it, as in Spanish), the Palace 1 dungeon map
+  the same (PALAIS 1, 1e, -1; the top rows differ in English as well: timing). Week 1: pause
+  menu pixel-identical. Spanish unchanged; English play screen, menu and maps pixel-identical
+  to the English originals.
 
 **Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
 languages keep their own translation of the original line. Item Fix's eight messages are

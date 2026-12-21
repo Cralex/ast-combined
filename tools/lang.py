@@ -200,14 +200,30 @@ DROPPED = {
         (0xBDFFC0, 45, 'the moved copy'),
         (0x8E9E54, 3, 'the call to it, moved to $BD:FFC0'),
         (0x97900C, 1, 'BEQ into the NOPs at $9021 or $9025: the same'),
+        (0x86F2C0, 0x180, "the overworld map tweaks' routines (MAP_CODE)"),
     ],
 }
 DROPPED_KINDS = {'end screen'}      # end-of-week pictures: English (later a build option)
-# Not handled yet (French, in progress): the pause menu and HUD, the file screens, subtitles.
+# French's overworld map tweaks, left out: no text, and the map looks the same as in English (the
+# patch's own map is identical to the English original's). Closing the map with B alone skips
+# $82:E0A5 on the way out (a flag at $7F5006), a blank tile goes to VRAM $47E0 when it opens,
+# and something is drawn 4 pixels further while it blinks. Routines in $86. Week 4's addresses.
+MAP_CODE = [(0x8A8023, 4), (0x8A80D0, 6), (0x8A813A, 2), (0x8A8157, 4), (0x8A8231, 3)]
+# Not handled yet (French; later, decided 2026-12-21): the file screens ($A4-$A6: $A6 reads the
+# save at $70:201C), the intro credits ($A8: a build option), $B1:F568 (1 byte, not identified), the
+# broadcast subtitles ($B8).
 DEFERRED = {
-    'fr': [(0x86F2C0, 0x200), (0x8A8000, 0x8000), (0xAF8000, 0x8000), (0x8E93A2, 6), (0xA48000, 0x8000),
+    'fr': [(0xA48000, 0x8000),
            (0xA58000, 0x8000), (0xA68000, 0x8000), (0xA88000, 0x8000), (0xB18000, 0x8000), (0xB88000, 0x8000)],
 }
+# French pause menu, dungeon map and HUD (bank $8A; weeks 3-4 share week 4's copy, weeks 1-2
+# week 1's, where the bank is 2 bytes further on from $A0xx).
+MENU_SHIFT = {4: 0, 3: 0, 2: 2, 1: 2}
+# straight-line tile writes (LDA #tile : STA ...) the patch changes: (start, end) in week 4
+MENU_CODE = [(0x8ABFBE, 0x8ABFCA), (0x8AC1AA, 0x8AC1D7), (0x8AC1E6, 0x8AC1F2), (0x8AC291, 0x8AC29D),
+             (0x8ACD6C, 0x8ACD80), (0x8AD13B, 0x8AD14F), (0x8AD612, 0x8AD684)]
+HUD_MOVE = 0x8AE633                 # LDY #$C780 : MVN $7E,$8A (the HUD's tilemap from $8A:ED6F)
+TILES = 0x8E93A2                    # LDA #$7000 : STA $2116 (16-bit A), before the RAW sheets go up
 GLYPH_FIX = 0x979015                # LDA $7E83A3 : CMP #$45 : BEQ $901E : RTL (after a decompression)
 
 
@@ -526,9 +542,164 @@ class Install:
                     assert r[a:a + 45] == O.rom[b:b + 45], f'fr week {w}: $BD:FFC0 is not our $BC:FF00'
                     a = D.lorom_pc(0x8E9E54)
                     assert (bytes(O.rom[a:a + 3]), bytes(r[a:a + 3])) == (b'\x00\xff\xbc', b'\xc0\xff\xbd')
-                for a, n, why in DROPPED.get(lang, []) + [(a, n, 'deferred') for a, n in DEFERRED.get(lang, [])]:
+                later = [(a + MENU_SHIFT[w], n, 'map tweaks') for a, n in MAP_CODE] if lang == 'fr' else []
+                for a, n, why in DROPPED.get(lang, []) + [(a, n, 'deferred') for a, n in DEFERRED.get(lang, [])] + later:
                     self.covered[(lang, w)] |= set(range(D.lorom_pc(a), D.lorom_pc(a) + n))
                 self.covered[(lang, w)] |= {o for o in self.P[lang][w] if O.kind(o) in DROPPED_KINDS}
+
+    def bank_of(self, w, a):
+        """CPU address of week w's a in the image."""
+        return self.cpu_of(self.W[w].image_offset(D.lorom_pc(a)))
+
+    def spans_emit(self, a, ins):
+        """Emit decoded instructions [(snes, raw, m, mode)]: verbatim, but a final JSR abs becomes
+        PEA return-1 : JML, BRA/JMP abs JML; anything else that depends on K is refused."""
+        for k, (at, raw, m, mode) in enumerate(ins):
+            last = k == len(ins) - 1
+            if m == 'JSR' and mode == 'abs':
+                assert last, f'${at:06X}: JSR not last'
+                ret = (at + 3 - 1) & 0xFFFF
+                a(0xF4, ret & 0xFF, ret >> 8); a.long(0x5C, (at & 0xFF0000) | raw[1] | raw[2] << 8)
+                return True
+            if m in ('BRA', 'JMP') and mode in ('rel8', 'abs'):
+                assert last, f'${at:06X}: {m} not last'
+                t = (at + 2 + (raw[1] - 256 if raw[1] > 127 else raw[1])) & 0xFFFF if mode == 'rel8' else raw[1] | raw[2] << 8
+                a.long(0x5C, (at & 0xFF0000) | t)
+                return True
+            assert mode not in ('rel8', 'rel16') and m not in ('JSR', 'JMP', 'RTS', 'PHK', 'PER', 'MVN', 'MVP') or m in ('MVN', 'MVP'), f'${at:06X}: {m}'
+            a(raw)
+        return False
+
+    def decode(self, buf, o, cpu, end, fl):
+        """[(snes, raw, m, mode)] of buf[o:] up to end bytes, flags fl (REP/SEP followed)."""
+        ins, q = [], 0
+        while q < end:
+            op, m, mode, ln, x = D.decode(buf, o + q, fl)
+            if m == 'REP':
+                fl &= ~x
+            if m == 'SEP':
+                fl |= x
+            ins.append((cpu + q, bytes(buf[o + q:o + q + ln]), m, mode))
+            q += ln
+        assert q == end, f'${cpu:06X}: instructions end at +{q}, not +{end}'
+        return ins
+
+    def menus(self):
+        """French: the pause menu, dungeon map and HUD (lang.MENU_*): a copy of each $8A copy
+        with the patch's bytes in a spare window, the data bank set to it at every PHB : PHK :
+        PLB of $8A, the HUD's MVN from it, gates over the changed tile writes, and the patch's
+        extra tiles uploaded before the RAW sheets."""
+        if 'fr' not in self.langs:
+            return
+        li = self.langs.index('fr')
+        spare = [w for w in range(0x3F, 0, -1)
+                 if self.out[0x400000 + w * 0x10000 + 0x8000:0x400000 + w * 0x10000 + 0x10000] == b'\xdb' * 0x8000]
+        b8a = D.lorom_pc(0x8A8000)
+        copies = {}                                  # image offset of a $8A copy -> (weeks, window)
+        for w in sorted(self.W):
+            o = self.W[w].image_offset(b8a)
+            copies.setdefault(o, []).append(w)
+        sites = 0
+        for o, ws in copies.items():
+            w0 = ws[0]
+            O = self.orig[w0]
+            fr = patched(O, self.P['fr'][w0])
+            for w in ws[1:]:                         # the weeks sharing a copy: the same French bytes
+                f2 = patched(self.orig[w], self.P['fr'][w])
+                d = [i for i in range(0x8000) if (fr[b8a + i] != O.rom[b8a + i]) != (f2[b8a + i] != self.orig[w].rom[b8a + i])
+                     or (fr[b8a + i] != O.rom[b8a + i] and fr[b8a + i] != f2[b8a + i])]
+                assert not d, f'fr: weeks {w0} and {w} change $8A differently at ${0x8A8000 + d[0]:06X}'
+            win = spare.pop(0)
+            wo = 0x400000 + win * 0x10000 + 0x8000
+            copy = bytearray(self.out[o:o + 0x8000])
+            for i in range(0x8000):
+                if fr[b8a + i] != O.rom[b8a + i]:
+                    copy[i] = fr[b8a + i]
+            self.out[wo:wo + 0x8000] = copy
+            bank = self.cpu_of(o) >> 16
+            sh = MENU_SHIFT[w0]
+            cdl = bytearray(O.cdl[b8a:b8a + 0x8000])
+            for w in ws[1:]:
+                for i, c in enumerate(self.orig[w].cdl[b8a:b8a + 0x8000]):
+                    cdl[i] |= c
+            # PHB : PHK : PLB -> the data bank is the window in French
+            for i in range(0x7FFE):
+                if not (O.rom[b8a + i] == 0x8B and O.rom[b8a + i + 1] == 0x4B and O.rom[b8a + i + 2] == 0xAB and cdl[i + 1] & 1):
+                    continue
+                n, fl = 3, cdl[i] & 0x30
+                tail = []
+                while n < 4:
+                    op, m, mode, ln, x = D.decode(O.rom, b8a + i + n, cdl[i + n] or fl)
+                    tail.append((bank << 16 | 0x8000 + i + n, bytes(O.rom[b8a + i + n:b8a + i + n + ln]), m, mode))
+                    n += ln
+                start = i
+                if any(cdl[i + k] & (D.JUMP | D.SUB) for k in range(1, n)):
+                    # a branch lands inside: take the instruction before instead (REP #$30 at $E63F)
+                    assert O.rom[b8a + i - 2] == 0xC2 and not any(cdl[i - 2 + k] & (D.JUMP | D.SUB) for k in range(1, 5)), \
+                        f'fr: PHB at ${0x8A8000 + i:06X}'
+                    start, n, tail = i - 2, 5, []
+                old = bytes(self.out[o + start:o + start + n])
+                assert old == bytes(O.rom[b8a + start:b8a + start + n]), f'fr: ${bank:02X}:{0x8000 + start:04X} changed in the image'
+                head = old[:start and (i - start)] if start != i else b''
+                back = bank << 16 | 0x8000 + start + n
+
+                def variant(db, head=head, tail=tail, back=back):
+                    def f(a):
+                        a(head, 0x8B, 0xF4, db, db, 0xAB, 0xAB)      # PHB : PEA db db : PLB : PLB
+                        if not self.spans_emit(a, tail):
+                            a.long(0x5C, back)
+                    return f
+                self.gate(o + start, old, not cdl[start] & 0x20, {li: variant(win)}, variant(bank), kind='jml')
+                sites += 1
+            # the HUD's tilemap
+            at = D.lorom_pc(HUD_MOVE) + sh - b8a
+            old = bytes(self.out[o + at:o + at + 6])
+            assert old == bytes.fromhex('a080c7547e') + bytes([bank]), f'fr: HUD move {old.hex()}'
+            back = bank << 16 | 0x8000 + at + 6
+            self.gate(o + at, old, True,
+                      {li: (lambda a: (a(0xA0, 0x80, 0xC7, 0x54, 0x7E, win), a.long(0x5C, back)))},
+                      lambda a: (a(old[:5], bank), a.long(0x5C, back)), kind='jml')
+            # the tile writes
+            for s0, e0 in MENU_CODE:
+                at = D.lorom_pc(s0) + sh - b8a
+                n = e0 - s0
+                old = bytes(self.out[o + at:o + at + n])
+                assert old == bytes(O.rom[b8a + at:b8a + at + n]), f'fr: ${s0:06X} changed in the image'
+                assert not any(cdl[at + k] & (D.JUMP | D.SUB) for k in range(1, n)), f'fr: a branch into ${s0:06X}'
+                new = bytes(fr[b8a + at:b8a + at + n])
+                back = bank << 16 | 0x8000 + at + n
+                self.gate(o + at, old, True,
+                          {li: (lambda a, new=new, back=back: (a(new), a.long(0x5C, back)))},
+                          lambda a, old=old, back=back: (a(old), a.long(0x5C, back)), kind='jml')
+            self.report.append(f'fr: $8A for weeks {",".join(map(str, ws))} in window ${win:02X}')
+            for w in ws:
+                self.covered[('fr', w)] |= set(range(b8a, b8a + 0x8000)) - {D.lorom_pc(a) + MENU_SHIFT[w] + k for a, n in MAP_CODE for k in range(n)}
+        # the extra tiles: $AF:A000 (DMA of $AF:C000, $1800 bytes, to VRAM $7000), per week alike
+        routine = tiles = None
+        for w in self.W:
+            r = patched(self.orig[w], self.P['fr'][w])
+            a = D.lorom_pc(0xAFA000)
+            rt = bytes(r[a:a + 0x35])
+            assert rt[0x0E] == 0xA9 and rt[0x14] == 0xA9 and rt[0x16] == 0x00, f'fr week {w}: $AF:A000'
+            t = D.lorom_pc(rt[0x15] << 16 | rt[0x0F] | rt[0x10] << 8)   # $AF:C000 (weeks 3-4), $AF:8000 (1-2)
+            canon = rt[:0x0F] + b'\0\0' + rt[0x11:0x15] + b'\0' + rt[0x16:]
+            assert routine in (None, canon) and tiles in (None, bytes(r[t:t + 0x1800])), f'fr week {w}: tiles'
+            routine, tiles = canon, bytes(r[t:t + 0x1800])
+            assert bytes(r[D.lorom_pc(TILES):D.lorom_pc(TILES) + 6]) == bytes.fromhex('2200a0afeaea')
+            self.covered[('fr', w)] |= set(range(a, a + 0x35)) | set(range(t, t + 0x1800)) | set(range(D.lorom_pc(TILES), D.lorom_pc(TILES) + 6))
+        # the routine's STA $4301 (16-bit) also clears $4302, the source's low byte: page-align
+        f, c = self.alloc(len(tiles) + 0xFF)
+        pad = -c & 0xFF
+        f, c = f + pad, c + pad
+        self.out[f:f + len(tiles)] = tiles
+        routine = routine[:0x0F] + (c & 0xFFFF).to_bytes(2, 'little') + routine[0x11:0x15] + bytes([c >> 16]) + routine[0x16:]
+        rc = self.put(routine)
+        old = bytes.fromhex('a900708d1621')
+        for o in self.copies(TILES, None):
+            back = self.cpu_of(o + 6)
+            self.gate(o, old, True, {li: (lambda a, back=back: (a.long(0x22, rc), a.long(0x5C, back)))},
+                      lambda a, back=back: (a(old), a.long(0x5C, back)), kind='jml')
+        self.report.append(f'fr: menus: {sites} data bank gates, tiles ${c:06X} (upload ${rc:06X})')
 
     def glyph_fix(self):
         """French: after the decompressor's fix-ups at $97:9000 (our base), the patch's $BD:9000
@@ -584,6 +755,7 @@ def install(out, weeks, alloc, read_lang, langs, root=ROOT_DIR):
     I.items()
     I.sheets()
     I.glyph_fix()
+    I.menus()
     I.drops()
     I.check()
     return I.report
