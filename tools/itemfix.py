@@ -179,3 +179,185 @@ def install_rooms(out, W4, P, mq4, store, cpu, alloc, read_opts):
         raise SystemExit(f'item fix: {bad} week 4 room layers decode differently')
     return [f"rooms: week 4 (official and MQ): dictionary in window ${rep['window']:02X} (week 4's + "
             f"{rep['blocks']} blocks), {rep['own']} own layers ({rep['own_kb']} KB), setup ${stub:06X}"]
+
+
+# ---- code and data sites -------------------------------------------------------------------
+# The patch's new routines in week 4's banks (CPU address, length). They run only when a gated
+# site calls them, so most stay where the patch put them (the image there is still the original
+# filler, never read). Moved: $8A:F000 (entries $F000 and $F030; the original reads
+# $8A:F000-$F01D as data), and the MQ version of $89:F010 (the official one stays).
+NATIVE = [(0x87F7A0, 36), (0x89F010, 68), (0x8AF050, 7), (0x8AF070, 61), (0x8AF200, 117),
+          (0x8AF400, 26), (0x8AF420, 9), (0x8AF430, 29)]
+MOVED_8AF000 = (0x8AF000, 73)
+FREE_8A = 0x8AF600                      # gates and week 3's routine (they end in RTS: bank $8A)
+CHEST_READ = 0x81DF9F                   # LDA $9F91A3,X (week 4): a chest's contents, X = entry * 3
+CHEST_BACK = 0x81DFA3
+
+
+def pbytes(patch, a, n):
+    p = D.lorom_pc(a)
+    return bytes(patch[o] for o in range(p, p + n))
+
+
+def cpu_of(o):
+    return ((0x80 | o >> 16) if o < 0x400000 else ((o - 0x400000) >> 16)) << 16 | (o & 0xFFFF)
+
+
+class Sites:
+    def __init__(self, out, weeks, P, alloc, read_opts):
+        import glob
+        self.out, self.P, self.alloc, self.read = out, P, alloc, read_opts
+        self.W = {W.week: W for W in weeks}
+        self.report = []
+        self.cdl = {}
+        for w in (3, 4):
+            self.cdl[w] = D.load(f'{ROOT_DIR}/bszelda_ast{w}.smc', sorted(glob.glob(f'{ROOT_DIR}/cdl/week{w}*.cdl')))[1]
+        self.free8a = FREE_8A
+
+    def place(self, w, a, data, what):
+        """data at CPU address a of week w's copy: the image must still hold the week's bytes
+        there, never read in the logs (weeks 3 and 4: they share some banks)."""
+        W = self.W[w]
+        p = D.lorom_pc(a)
+        o = W.image_offset(p)
+        if o is None or bytes(self.out[o:o + len(data)]) != bytes(W.rom[p:p + len(data)]):
+            raise SystemExit(f'item fix: {what}: ${a:06X} is not free in the image')
+        if any(self.cdl[v][p + i] for v in (3, 4) for i in range(len(data))):
+            raise SystemExit(f'item fix: {what}: ${a:06X} is read in the original')
+        self.out[o:o + len(data)] = data
+
+    def put(self, make):
+        n = len(make(0x808000))
+        f, c = self.alloc(n)
+        code = make(c)
+        assert len(code) == n
+        self.out[f:f + n] = code
+        return c
+
+    def put8a(self, make, what):
+        """Code that must run in bank $8A, in week 4's $8A (shared with week 3)."""
+        n = len(make(self.free8a))
+        self.place(4, self.free8a, make(self.free8a), what)
+        c, self.free8a = self.free8a, self.free8a + n
+        return c
+
+    def site(self, w, a, old, new, what):
+        """Replace old by new at CPU address a of week w's copy (old checked in the image)."""
+        W = self.W[w]
+        o = W.image_offset(D.lorom_pc(a))
+        got = bytes(self.out[o:o + len(old)])
+        if got != old:
+            raise SystemExit(f'item fix: {what}: ${a:06X} holds {got.hex()}, not {old.hex()}')
+        assert len(new) == len(old)
+        self.out[o:o + len(new)] = new
+        return o
+
+    def check(self, a):
+        """Asm helper: JSL read : AND #ITEMFIX (8-bit A); Z set when off."""
+        import options as OP
+        a.long(0x22, self.read); a(0x29, OP.ITEMFIX)
+
+    def routines(self):
+        off = self.P[4]['official']
+        for a, n in NATIVE:
+            self.place(4, a, pbytes(off, a, n), f'routine ${a:06X}')
+        a, n = MOVED_8AF000
+        self.r8af000 = self.put(lambda org: pbytes(off, a, n))
+        mq = pbytes(self.P[4]['mq'], 0x89F010, 68)
+        self.r89f010_mq = self.put(lambda org: mq)
+        self.report.append(f'routines: {len(NATIVE)} in place, $8AF000 -> ${self.r8af000:06X}, '
+                           f'$89F010 (MQ) -> ${self.r89f010_mq:06X}')
+
+    def cc71(self):
+        """$8A:CC71 STA $7EC9C2,X : RTS (16-bit A, weeks 3 and 4): the patches JMP to their
+        routine ($F200 week 4, $F000 week 3; week 3's moves here)."""
+        from weekswitch import Asm, BEQ
+        w3 = pbytes(self.P[3]['official'], 0x8AF000, 33)
+        assert w3[:4] == bytes.fromhex('9fc2c97e') and w3[-1] == 0x60
+        r3 = self.put8a(lambda org: w3, 'week 3 routine')
+
+        def gate(org):
+            a = Asm(org)
+            a(0x48, 0x08, 0xE2, 0x20)                                     # PHA : PHP : SEP #$20
+            self.check(a); a((BEQ, 'off'))
+            a.long(0xAF, WEEK); a(0xC9, 4, (BEQ, 'w4'), 0xC9, 3, (BEQ, 'w3'))
+            a('off:', 0x28, 0x68); a.long(0x9F, 0x7EC9C2); a(0x60)       # PLP : PLA : STA : RTS
+            a('w4:', 0x28, 0x68, 0x4C, 0x00, 0xF2)                       # JMP $F200
+            a('w3:', 0x28, 0x68, 0x4C, r3 & 0xFF, r3 >> 8 & 0xFF)
+            return a.done()
+        g = self.put8a(gate, '$8A:CC71 gate')
+        self.site(4, 0x8ACC71, bytes.fromhex('9fc2c97e'), bytes([0x4C, g & 0xFF, g >> 8 & 0xFF, 0xEA]), '$8A:CC71')
+        self.report.append(f'$8A:CC71 (weeks 3, 4) -> ${g:06X}; week 3 routine at ${r3:06X}')
+
+    def item_address(self):
+        """$89:8507 + 2 * item: the item's WRAM address. Both patches move item $1D's from
+        $7EF349 to $7EF357 ($89:8541). Readers: $87:B597 (weeks 3-4 share week 4's $87, which
+        reads week 4's table) and $89:8643 in each week's own $89."""
+        from weekswitch import Asm, BEQ, BNE
+        for w in (3, 4):
+            p = D.lorom_pc(0x898541)
+            assert self.W[w].rom[p] == 0x49 and self.P[w]['official'][p] == 0x57
+        def stub(op_bytes):                                       # 8-bit A and X
+            def make(org):
+                a = Asm(org)
+                a(op_bytes, 0x85, 0x00, 0x08)                     # the original load : STA $00 : PHP
+                self.check(a); a((BEQ, 'out'), 0xE0, 0x3A, (BNE, 'out'), 0xA9, 0x57, 0x85, 0x00)
+                a('out:', 0x28, 0x6B)
+                return a.done()
+            return make
+        s = self.put(stub(bytes.fromhex('bf078589')))             # LDA $898507,X
+        self.site(4, 0x87B597, bytes.fromhex('bf0785898500'), b'\x22' + s.to_bytes(3, 'little') + b'\xea\xea', '$87:B597')
+        s2 = self.put(stub(bytes.fromhex('bd0785')))              # LDA $8507,X (the caller's data bank)
+        for w in (4, 3):
+            self.site(w, 0x898643, bytes.fromhex('bd07858500'), b'\x22' + s2.to_bytes(3, 'little') + b'\xea', f'week {w} $89:8643')
+        self.report.append(f'item $1D address: $87:B597 -> ${s:06X}, $89:8643 (weeks 4, 3) -> ${s2:06X}')
+
+    def chests(self):
+        """Chest contents, read at $81:DF9F (shared by all weeks: already a per-week hook)."""
+        from weekswitch import Asm, BEQ, BNE, JMP
+        o = self.W[4].image_offset(D.lorom_pc(CHEST_READ))
+        assert self.out[o] == 0x5C, '$81:DF9F is not a hook'
+        old = int.from_bytes(self.out[o + 1:o + 4], 'little')
+        per = {}
+        for w in (4, 3):
+            W = self.W[w]
+            p = D.lorom_pc(CHEST_READ)
+            ins = bytes(W.rom[p:p + 4])
+            assert ins[0] == 0xBF, f'week {w}: $81:DF9F'
+            base = int.from_bytes(ins[1:4], 'little')               # the contents byte of entry 0
+            new = {}
+            for variant, patch in self.P[w].items():
+                b0 = D.lorom_pc(base)
+                for q, v in patch.items():
+                    if b0 <= q < b0 + 0x162 and q not in new:
+                        assert (q - b0) % 3 == 0, f'week {w}: chest table byte ${q:X}'
+                        new[q - b0] = v
+                    elif b0 <= q < b0 + 0x162:
+                        assert new[q - b0] == v
+            per[w] = (W.address(base) or base, new)
+
+        def gate(org):                                              # 16-bit A and X
+            a = Asm(org)
+            a(0x08, 0xE2, 0x20); self.check(a); a((BEQ, 'old'))
+            for w, (tab, new) in per.items():
+                a.long(0xAF, WEEK); a(0xC9, w, (BEQ, f'w{w}'), (JMP, f'nw{w}'), f'w{w}:')
+                for x, v in sorted(new.items()):
+                    a(0xE0, x & 0xFF, x >> 8, (BNE, f'n{w}_{x}'), 0x28)
+                    a.long(0xBF, tab); a(0x29, 0x00, 0xFF, 0x09, v, 0x00); a.long(0x5C, CHEST_BACK)
+                    a(f'n{w}_{x}:')
+                a(f'nw{w}:')
+            a('old:', 0x28); a.long(0x5C, old)
+            return a.done()
+        g = self.put(gate)
+        self.out[o + 1:o + 4] = g.to_bytes(3, 'little')
+        self.report.append('chests: ' + '; '.join(f'week {w} ' + ', '.join(f'X={x:02X}->{v:02X}' for x, v in sorted(n.items()))
+                                                    for w, (_, n) in per.items()) + f' (gate ${g:06X} before ${old:06X})')
+
+
+def install_sites(out, weeks, P, alloc, read_opts):
+    S = Sites(out, weeks, P, alloc, read_opts)
+    S.routines()
+    S.cc71()
+    S.item_address()
+    S.chests()
+    return S.report
