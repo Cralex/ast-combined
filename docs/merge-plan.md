@@ -1649,6 +1649,25 @@ that reads the language:
   match the Spanish original (OBJE, TABLAS, ARCO Y FLECHAS, VIDA).
 - English: the boxes match the English original; the regression below.
 
+**French** (in progress).
+- Done: text (364 messages; the patch's text ends at `$FE9F`, so the walk counts messages),
+  font, `$A3` item names, sheets `$53` and `$78`, and the patch's glyph fix-up: our base's
+  routine at `$97:9000` (fix-ups after a decompression) gets a gate that, in French, goes on to
+  a copy of the patch's `$BD:9000`. The sheet gate is now general: every hooked read of the sheet
+  table (bank, high and low parts; `$8E:85BB`, `9358`, `94E2`, `973A`, `97A8`, `97D4`, `97F1`,
+  both copies: 42 reads) loads the language's stream for a sheet it changes, RAW sheets
+  included.
+- Dropped (`lang.DROPPED`): the header checksum; the message index builder's end check
+  (`$9C:C0F1`, `$BD:FF00`: our pointer tables don't use the builder); our base's `$BC:FF00`
+  routine, which the patch moves to `$BD:FFC0` (asserted identical) with its call at
+  `$8E:9E54`; `$97:900C` (a branch into NOPs either way).
+- Still to do (`lang.DEFERRED`): the pause menu and HUD labels (`$8A` tilemaps and code,
+  routines in `$86`, new tiles in `$AF:C000` uploaded at `$8E:93A2`), the file screens
+  (`$A4`-`$A6`, `$A8`), `$B1`, and the subtitles (`$B8`).
+- Checks so far: messages 42, 190, 324 pixel-identical to the French-patched original in weeks 1
+  and 4 (text box); Spanish unchanged; English play screen, text box and pause menu
+  pixel-identical to the English original (week 4).
+
 **Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
 languages keep their own translation of the original line. Item Fix's eight messages are
 English in every language until step 7 of the plan.

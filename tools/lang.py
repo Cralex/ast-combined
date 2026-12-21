@@ -36,7 +36,7 @@ LANGS = {
 }
 NAMES = {'es': 'Spanish', 'fr': 'French', 'de': 'German', 'ja': 'Japanese'}
 HEADER = 0x200
-SUPPORTED = ['es']                 # languages install() handles so far (the OPTIONS page lists these)
+SUPPORTED = ['es', 'fr']                 # languages install() handles so far (the OPTIONS page lists these)
 
 
 def ips(data):
@@ -188,8 +188,27 @@ FONT_WIDTH_BYTES = bytes.fromhex('bf008cbe')
 ITEM_NAMES = 0x8AC4A5               # week 1: LDA $8DE02E,X : STA $00 : LDA #$00A3 : STA $02
 ITEM_TABLE, ITEM_COUNT = 0x8DE02E, 33
 ITEM_BANK = 0xA38000
-SHEET_DONE = 0x8E9800             # the decompressor, reading [$C8]
-SHEET_READS = ((0x8E97F1, 0x00), (0x8E97D4, 0x73))   # table reads: Y + the second = the sheet
+
+
+# Bytes a patch changes that are deliberately not used (checked where a reason can be).
+DROPPED = {
+    'fr': [
+        (0x80FFDC, 4, 'header checksum'),
+        (0x9CC0F1, 4, "message index builder's end check (French text ends at $FE9F; our tables don't use it)"),
+        (0xBDFF00, 18, 'the builder continued'),
+        (0xBCFF00, 45, "our base's routine at $BC:FF00, moved by the patch to $BD:FFC0 (same bytes)"),
+        (0xBDFFC0, 45, 'the moved copy'),
+        (0x8E9E54, 3, 'the call to it, moved to $BD:FFC0'),
+        (0x97900C, 1, 'BEQ into the NOPs at $9021 or $9025: the same'),
+    ],
+}
+DROPPED_KINDS = {'end screen'}      # end-of-week pictures: English (later a build option)
+# Not handled yet (French, in progress): the pause menu and HUD, the file screens, subtitles.
+DEFERRED = {
+    'fr': [(0x86F2C0, 0x200), (0x8A8000, 0x8000), (0xAF8000, 0x8000), (0x8E93A2, 6), (0xA48000, 0x8000),
+           (0xA58000, 0x8000), (0xA68000, 0x8000), (0xA88000, 0x8000), (0xB18000, 0x8000), (0xB88000, 0x8000)],
+}
+GLYPH_FIX = 0x979015                # LDA $7E83A3 : CMP #$45 : BEQ $901E : RTL (after a decompression)
 
 
 def patched(W, P):
@@ -201,14 +220,26 @@ def patched(W, P):
     return r
 
 
-def messages(rom):
-    """[message bytes] of a week's dialogue bank (the standard layout, tools/text.py)."""
+def messages(rom, count=None, fe_rom=None):
+    """[message bytes] of a week's dialogue bank (tools/text.py's format). English: the walk
+    must end at $FE5F. A translation: count messages from $BC:8000 (French ends at $FE9F),
+    with the $FE command table of fe_rom (the original)."""
     import text as TX
     b = D.lorom_pc(TEXT_BANK)
     bank = bytes(rom[b:b + 0x8000])
-    fe = bytes(rom[D.lorom_pc(FE_TABLE):D.lorom_pc(FE_TABLE) + 0x101])
-    starts = TX.messages(bank, fe)
-    assert starts, 'text walk'
+    f = D.lorom_pc(FE_TABLE)
+    fe = bytes((fe_rom or rom)[f:f + 0x101])
+    if count is None:
+        starts = TX.messages(bank, fe)
+        assert starts, 'text walk'
+    else:
+        p, starts = 0, [0]
+        while len(starts) <= count:
+            assert p < 0x8000, 'text walk'
+            c = bank[p]
+            p += 2 if c in (0xFC, 0xFD) else (3 if fe[bank[p + 1] + 1] & 0x80 else 2) if c == 0xFE else 1
+            if c == TX.EOM:
+                starts.append(p)
     return [bank[starts[i]:starts[i + 1]] for i in range(len(starts) - 1)]
 
 
@@ -271,8 +302,9 @@ class Install:
             a(0xC2, 0x20)
         a(0x68, 0x28); default(a)
 
-    def gate(self, at, old, m16, variants, default):
-        """JSL gate over the bytes old at image offset at: dispatch on the language."""
+    def gate(self, at, old, m16, variants, default, kind='jsl'):
+        """JSL gate (or JML: the code jumps back itself) over the bytes old at image offset at:
+        dispatch on the language."""
 
         def make(org):
             a = Asm(org)
@@ -281,7 +313,7 @@ class Install:
             return a.done()
         assert bytes(self.out[at:at + len(old)]) == old, f'lang: {at:06X} holds {bytes(self.out[at:at + len(old)]).hex()}'
         g = self.put_code(make)
-        self.out[at:at + len(old)] = b'\x22' + g.to_bytes(3, 'little') + b'\xea' * (len(old) - 4)
+        self.out[at:at + len(old)] = bytes([0x22 if kind == 'jsl' else 0x5C]) + g.to_bytes(3, 'little') + b'\xea' * (len(old) - 4)
         self.report.append(f'gate ${self.cpu_of(at):06X} -> ${g:06X}')
         return g
 
@@ -294,7 +326,7 @@ class Install:
                 continue
             for w, W in self.W.items():
                 en = messages(self.orig[w].rom)
-                tr = messages(patched(self.orig[w], self.P[lang][w]))
+                tr = messages(patched(self.orig[w], self.P[lang][w]), len(en), self.orig[w].rom)
                 assert len(tr) == len(en), f'{lang} week {w}: {len(tr)} messages, not {len(en)}'
                 ptrs = b''
                 for body in tr:
@@ -386,7 +418,8 @@ class Install:
             t, b = D.lorom_pc(ITEM_TABLE), D.lorom_pc(ITEM_BANK)
             for w in self.W:
                 self.covered[(lang, w)] |= set(range(b, b + 0x1000))     # read in week 1 only
-            self.covered[(lang, 1)] |= set(range(t, t + 2 * ITEM_COUNT))
+            for w in self.W:                # the table too (read in week 1 only)
+                self.covered[(lang, w)] |= set(range(t, t + 2 * ITEM_COUNT))
             if (ptrs, strs) == (en_ptrs, en_str):
                 continue
             c = self.put(strs)
@@ -405,6 +438,10 @@ class Install:
 
     # -- graphics sheets ----------------------------------------------------------------------
     def sheets(self):
+        """Changed graphics sheets (LZ streams and RAW ones): a gate at every read of the sheet
+        table at $8E:8000 (each LDA table,Y or LDA table : STA dp is already a per-week JML hook,
+        in both copies of $8E): for a sheet the language changes in the running week, it loads
+        that part (bank, high or low byte) of the language's copy instead."""
         streams = {}
         per = defaultdict(dict)                      # (lang index, week) -> {sheet: address}
         for li, lang in enumerate(self.langs):
@@ -421,18 +458,30 @@ class Install:
                     self.covered[(lang, w)] |= set(range(p, p + len(d))) | set(range(en[i][0], en[i][0] + len(e)))
                     if d == e:
                         continue
-                    assert i not in G.RAW, f'{lang}: raw sheet {i:02X}'
                     if d not in streams:
                         streams[d] = self.put(d)
                     per[(li, w)][i] = streams[d]
         if not per:
             return
+        rom = self.orig[4].rom
+        cdl = self.orig[4].cdl
+        sites = []                                   # (cpu, part shift, base, indexed, dp)
+        b = D.lorom_pc(0x8E8000)
+        for p in range(b, b + 0x8000 - 5):
+            if rom[p] in (0xB9, 0xAD) and rom[p + 3] == 0x85 and cdl[p] & 1:
+                t = rom[p + 1] | rom[p + 2] << 8
+                for shift, start in ((16, 0x8000), (8, 0x80DF), (0, 0x81BE)):
+                    if t - start in (0, 0x73):
+                        assert cdl[p] & 0x30 == 0x30, f'sheet read ${snes(p):06X}: not 8-bit'
+                        sites.append((snes(p), shift, t - start, rom[p] == 0xB9, rom[p + 4]))
         n = 0
-        for read, base in SHEET_READS:
-            for o, wk in self.copies(read, None).items():
-                done_cpu = self.cpu_of(o + (SHEET_DONE - read))
+        for cpu, shift, base, indexed, dp in sites:
+            for o in self.copies(cpu, None):
+                assert self.out[o] == 0x5C and self.out[o + 4] == 0xEA, f'sheet read at {o:06X} is not a hook'
+                old = int.from_bytes(self.out[o + 1:o + 4], 'little')
+                back = self.cpu_of(o + 5)
 
-                def make(org, old, done_cpu=done_cpu, base=base):
+                def make(org, old=old, back=back, shift=shift, base=base, indexed=indexed, dp=dp):
                     a = Asm(org)
                     a(0x08, 0x48); a.long(0x22, self.read); a(0xC9, 0x00, (BNE, 'tr'), (JMP, 'old'), 'tr:')
                     for li in sorted({li for li, _ in per}):
@@ -442,27 +491,71 @@ class Install:
                                 continue
                             a.long(0xAF, WEEK); a(0xC9, w, (BEQ, f'yw{li}_{w}'), (JMP, f'nw{li}_{w}'), f'yw{li}_{w}:')
                             for i, c in sorted(m.items()):
-                                if not 0 <= i - base < 0x100:
+                                if indexed and 0 <= i - base < 0x100:
+                                    a(0xC0, i - base, (BNE, f's{li}_{w}_{i}'))
+                                elif indexed or i != base:
                                     continue
-                                a(0xC0, i - base, (BNE, f's{li}_{w}_{i}'), 0x68, 0x28)
-                                a(0xA9, c >> 16, 0x85, 0xCA, 0xA9, c >> 8 & 0xFF, 0x85, 0xC9, 0xA9, c & 0xFF, 0x85, 0xC8)
-                                a.long(0x5C, done_cpu); a(f's{li}_{w}_{i}:')
+                                a(0x68, 0x28, 0xA9, c >> shift & 0xFF, 0x85, dp); a.long(0x5C, back)
+                                if indexed:
+                                    a(f's{li}_{w}_{i}:')
                             a((JMP, 'old'), f'nw{li}_{w}:')
                         a((JMP, 'old'), f'n{li}:')
                     a('old:', 0x68, 0x28); a.long(0x5C, old)
                     return a.done()
-                assert self.out[o] == 0x5C, f'sheet read at {o:06X} is not a hook'
-                old = int.from_bytes(self.out[o + 1:o + 4], 'little')
-                g = self.put_code(lambda org: make(org, old))
-                self.report.append(f'sheet hook ${self.cpu_of(o):06X} -> ${g:06X} (was ${old:06X})')
+                g = self.put_code(make)
                 self.out[o + 1:o + 4] = g.to_bytes(3, 'little')
                 n += 1
         self.report.append(f'sheets: {len(streams)} streams; ' + '; '.join(
-            f'{self.langs[li]} week {w}: ' + ' '.join(f'{i:02X}' for i in sorted(m)) for (li, w), m in per.items()) + f'; {n} hooks')
+            f'{self.langs[li]} week {w}: ' + ' '.join(f'{i:02X}' for i in sorted(m)) for (li, w), m in per.items())
+            + f'; {n} table reads gated')
 
     @staticmethod
     def cpu_of(o):
         return ((0x80 | o >> 16) if o < 0x400000 else ((o - 0x400000) >> 16)) << 16 | (o & 0xFFFF)
+
+    def drops(self):
+        """DROPPED, DROPPED_KINDS and DEFERRED count as handled (DROPPED checked where it can be)."""
+        for li, lang in enumerate(self.langs):
+            if lang == 'en':
+                continue
+            for w in self.W:
+                O = self.orig[w]
+                r = patched(O, self.P[lang][w])
+                if lang == 'fr':
+                    a, b = D.lorom_pc(0xBDFFC0), D.lorom_pc(0xBCFF00)
+                    assert r[a:a + 45] == O.rom[b:b + 45], f'fr week {w}: $BD:FFC0 is not our $BC:FF00'
+                    a = D.lorom_pc(0x8E9E54)
+                    assert (bytes(O.rom[a:a + 3]), bytes(r[a:a + 3])) == (b'\x00\xff\xbc', b'\xc0\xff\xbd')
+                for a, n, why in DROPPED.get(lang, []) + [(a, n, 'deferred') for a, n in DEFERRED.get(lang, [])]:
+                    self.covered[(lang, w)] |= set(range(D.lorom_pc(a), D.lorom_pc(a) + n))
+                self.covered[(lang, w)] |= {o for o in self.P[lang][w] if O.kind(o) in DROPPED_KINDS}
+
+    def glyph_fix(self):
+        """French: after the decompressor's fix-ups at $97:9000 (our base), the patch's $BD:9000
+        writes a glyph into the decompressed sheet when it finds it there."""
+        for li, lang in enumerate(self.langs):
+            if lang != 'fr':
+                continue
+            routine = None
+            for w in self.W:
+                r = patched(self.orig[w], self.P[lang][w])
+                a = D.lorom_pc(0x97901C)
+                assert bytes(r[a:a + 6]) == bytes.fromhex('0a5c0090bd6b'), f'fr week {w}: $97:901C'
+                b = D.lorom_pc(0xBD9000)
+                code = bytes(r[b:b + 0xFD])
+                assert routine in (None, code)
+                routine = code
+                self.covered[(lang, w)] |= set(range(a, a + 6)) | set(range(b, b + 0xFD))
+            c = self.put(routine)                    # long addressing and in-routine branches only
+            old = bytes.fromhex('afa3837ec945f0016b')
+            for o in self.copies(GLYPH_FIX, None):
+                nops = self.cpu_of(o + 9)                # $97:901E in this copy
+                self.gate(o, old, False,
+                          {li: (lambda a: (a.long(0xAF, 0x7E83A3), a(0xC9, 0x45, (BEQ, 'eq')), a.long(0x5C, c),
+                                           a('eq:'), a.long(0x5C, nops)))},
+                          lambda a: (a.long(0xAF, 0x7E83A3), a(0xC9, 0x45, (BEQ, 'eq0'), 0x6B, 'eq0:'), a.long(0x5C, nops)),
+                          kind='jml')
+            self.report.append(f'{lang}: glyph fix-up ${c:06X}')
 
     def check(self):
         """Every byte each language changes is handled (or a known base difference)."""
@@ -474,6 +567,10 @@ class Install:
                 left = [o for o in ch if o < 0x200000 and o not in self.covered[(lang, w)]]
                 if left:
                     rs = runs(left)
+                    if os.environ.get('LANG_REPORT'):
+                        for s, e in rs:
+                            print(f'lang: {lang} week {w}: not handled ${snes(s):06X}+{e - s + 1} ({self.orig[w].kind(s)})')
+                        continue
                     raise SystemExit(f'lang: {lang} week {w}: {len(left)} changed bytes not handled: ' +
                                      ' '.join(f'${snes(s):06X}+{e - s + 1}' for s, e in rs[:12]))
 
@@ -486,6 +583,8 @@ def install(out, weeks, alloc, read_lang, langs, root=ROOT_DIR):
     I.font()
     I.items()
     I.sheets()
+    I.glyph_fix()
+    I.drops()
     I.check()
     return I.report
 
