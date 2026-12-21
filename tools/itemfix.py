@@ -496,6 +496,132 @@ class Sites:
         self.report.append(f'room list $87:94EB -> ${g:06X} (before ${old:06X}), list at ${t:06X}')
 
 
+    # -- week 4 data sites ---------------------------------------------------------------------
+    def patched(self, a):
+        """Week 4's byte at CPU address a with the patch (official and MQ must agree)."""
+        p = D.lorom_pc(a)
+        v = {pt.get(p, self.W[4].rom[p]) for pt in self.P[4].values()}
+        assert len(v) == 1, f'${a:06X}: the official and MQ patches differ'
+        return v.pop()
+
+    def idx_gate(self, site, ins, extra, reg, m16, x16, span):
+        """A table read `ins` (LDA abs/long indexed by reg) then `extra` (copied as is): on Item
+        Fix files in week 4, the indexes whose value the patch changes (bytes span[0]..span[1])
+        load the patched value instead. The flags after are those of the load."""
+        from weekswitch import BNE, BRA
+        base = int.from_bytes(ins[1:3], 'little') | (ins[3] if len(ins) == 4 else site >> 16) << 16
+        orig = lambda a: self.W[4].rom[D.lorom_pc(a)]
+        vals = {}
+        for i in range(span[0] - base - (1 if m16 else 0), span[1] + 1 - base):
+            a = base + i
+            new = self.patched(a) | (self.patched(a + 1) << 8 if m16 else 0)
+            old = orig(a) | (orig(a + 1) << 8 if m16 else 0)
+            if new != old:
+                vals[i] = new
+        assert vals, f'${site:06X}'
+        w = lambda v, wide: bytes([v & 0xFF, v >> 8]) if wide else bytes([v])
+
+        def on(a):
+            a(0x08)
+            for i, v in sorted(vals.items()):
+                a(0xE0 if reg == 'X' else 0xC0, w(i, x16), (BNE, f'n{i}'), 0x28, 0xA9, w(v, m16), (BRA, 'rest'), f'n{i}:')
+            a(0x28, ins, 'rest:', extra, 0x6B)
+
+        def off(a):
+            a(ins, extra, 0x6B)
+        self.gate(site, ins + extra, m16, on, off, week4=True)
+        self.report[-1] += ' (' + ', '.join(f'{reg}={i:X}->{v:X}' for i, v in sorted(vals.items())) + ')'
+
+    def lists(self, table, n, step, entry):
+        """Week 4's per-room lists in bank $9F (pointer table at `table`, n rooms, `step` bytes
+        per pointer; list entries of `entry` bytes up to a $FFFF word). Returns {old pointer:
+        Item Fix copy} for the lists the patch changes (each copy in the allocated space)."""
+        orig = lambda a: self.W[4].rom[D.lorom_pc(a)]
+        word = lambda f, a: f(a) | f(a + 1) << 8
+
+        def walk(f, p):
+            e = p
+            while word(f, e) != 0xFFFF:
+                e += entry
+            return e + 2
+        changed = set()
+        remap = {}
+        for k in range(n):
+            t = table + step * k
+            if step == 3:
+                assert orig(t + 2) == 0x9F
+            p = word(orig, t) | 0x9F0000
+            if p in remap:
+                continue
+            e0, e1 = walk(orig, p), walk(self.patched, p)
+            new = bytes(self.patched(a) for a in range(p, e1))
+            if new != bytes(orig(a) for a in range(p, e1)) or e0 != e1:
+                remap[p] = self.put(lambda org, new=new: new)
+                changed |= {a for a in range(p, max(e0, e1)) if self.patched(a) != orig(a)}
+        return remap, changed
+
+    def chain(self, at, make):
+        """at holds JML to a per-week stub (a shared bank): put the gate make(org, old) first."""
+        o = self.W[4].image_offset(D.lorom_pc(at))
+        assert self.out[o] == 0x5C, f'${at:06X} is not a hook'
+        old = int.from_bytes(self.out[o + 1:o + 4], 'little')
+        g = self.put(lambda org: make(org, old))
+        self.out[o + 1:o + 4] = g.to_bytes(3, 'little')
+        self.report.append(f'${at:06X} -> ${g:06X} (before ${old:06X})')
+
+    def week4_data(self):
+        from weekswitch import Asm, BEQ, BNE, BRA
+        # tables read with an index ($88 and $8A are shared: the gates check the week)
+        self.idx_gate(0x88940F, bytes.fromhex('bd5093'), bytes.fromhex('29cf'), 'X', False, False, (0x889350, 0x889353))
+        self.idx_gate(0x88C43D, bytes.fromhex('b958c1'), bytes.fromhex('c9ffff'), 'Y', True, False, (0x88C170, 0x88C170))
+        for at in (0x88C4D3, 0x88C504):
+            self.idx_gate(at, bytes.fromhex('bfb78489'), b'', 'X', False, False, (0x8984C3, 0x8984C3))
+        for at in (0x8AD37F, 0x8ADA9C):
+            self.idx_gate(at, bytes.fromhex('b9ecd1'), bytes.fromhex('29ff00'), 'Y', True, True, (0x8AD23B, 0x8AD23B))
+        for at, ins, st in ((0x8AD8E3, 'bd88e1', '992c12'), (0x8AD8E9, 'bd98e1', '996c12'),
+                            (0x8AD919, 'bdc8e1', '992c12'), (0x8AD91F, 'bdd8e1', '996c12')):
+            self.idx_gate(at, bytes.fromhex(ins), bytes.fromhex(st), 'X', True, True, (0x8AE259, 0x8AE25F))
+        done = set()
+
+        def head(a):                                                  # 16-bit A and X
+            a(0x08, 0xE2, 0x20); self.check(a); a((BEQ, 'old'))
+            a.long(0xAF, WEEK); a(0xC9, 4, (BNE, 'old'), 0x28)
+        # the rooms' door lists: $9F:81D1 + 3 * room (read at $81:B76E and $81:B8A0, after
+        # $B8-$B9 = bytes 1-2 of the pointer)
+        remap, ch = self.lists(0x9F81D1, 144, 3, 2)
+        done |= ch
+        for at in (0x81B76E, 0x81B8A0):
+            def make(org, old, at=at):
+                a = Asm(org); head(a)
+                a.long(0xBF, 0x9F81D1); a(0x08)
+                for p, c in remap.items():
+                    a(0xC9, p & 0xFF, p >> 8 & 0xFF, (BNE, f'n{p}'), 0xE2, 0x20, 0xA9, c >> 16, 0x85, 0xB9, 0xC2, 0x20)
+                    a(0xA9, c & 0xFF, c >> 8 & 0xFF, (BRA, 'out'), f'n{p}:')
+                a('out:', 0x28); a.long(0x5C, at + 4)
+                a('old:', 0x28); a.long(0x5C, old)
+                return a.done()
+            self.chain(at, make)
+        self.report[-1] += ' door lists ' + ', '.join(f'${p:06X}->${c:06X}' for p, c in remap.items())
+        # the rooms' item lists: $9F:9303 + 2 * room, read at $81:DC4C (then $00-$02 = pointer)
+        remap, ch = self.lists(0x9F9303, 144, 2, 3)
+        done |= ch
+
+        def make(org, old):
+            a = Asm(org); head(a)
+            a.long(0xBF, 0x9F9303); a(0x08)
+            for p, c in remap.items():
+                a(0xC9, p & 0xFF, p >> 8 & 0xFF, (BNE, f'n{p}'), 0x28)
+                a(0xA9, c & 0xFF, c >> 8 & 0xFF, 0x85, 0x00, 0xA9, c >> 16, 0x00, 0x85, 0x02); a.long(0x5C, 0x81DC57)
+                a(f'n{p}:')
+            a(0x28); a.long(0x5C, 0x81DC50)
+            a('old:', 0x28); a.long(0x5C, old)
+            return a.done()
+        self.chain(0x81DC4C, make)
+        self.report[-1] += ' item lists ' + ', '.join(f'${p:06X}->${c:06X}' for p, c in remap.items())
+        want = {0x9F8388, 0x9F8389, 0x9F838A, 0x9F840F, 0x9F8410, 0x9F943B}
+        assert done == want, sorted(hex(a) for a in done ^ want)
+
+
 def install_sites(out, weeks, P, alloc, read_opts):
     S = Sites(out, weeks, P, alloc, read_opts)
     S.routines()
@@ -503,4 +629,5 @@ def install_sites(out, weeks, P, alloc, read_opts):
     S.item_address()
     S.chests()
     S.week4_code()
+    S.week4_data()
     return S.report
