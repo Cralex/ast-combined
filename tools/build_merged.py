@@ -1903,8 +1903,11 @@ def main():
         P_IF = IF.load(ROOT)
         if P_IF is None:
             print('item fix: patches/itemfix/ not found, left out')
-        elif os.environ.get('IF_INVENTORY'):
-            for line in IF.inventory(out, [W4] + lows, P_IF):
+        else:
+            if os.environ.get('IF_INVENTORY'):
+                for line in IF.inventory(out, [W4] + lows, P_IF):
+                    print('item fix: ' + line)
+            for line in IF.install_text(out, [W4] + lows, P_IF, alloc_st, read):
                 print('item fix: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)

@@ -22,6 +22,7 @@ PATCHES = {3: {'official': 'w3_itemfix_compl', 'mq': 'w3_itemfix_compl'},
            4: {'official': 'official_w4_itemfix_compl', 'mq': 'mq_w4_itemfix_compl'}}
 ROOM_BANKS = range(0x2A, 0x30)          # LoROM banks $AA-$AF
 TEXT_BANK = 0x3C                        # $BC
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def kind(pc):
@@ -79,3 +80,78 @@ def inventory(out, weeks, P):
                 shared = f' (also weeks {users})' if users else ''
                 lines.append(f'week {W.week} {variant:8} ${snes(s):06X} +{len(new):<3} image {o if o is None else hex(o)}{shared}: {state}')
     return lines
+
+
+# Dialogue: $8E:992A (weeks 3-4 share week 4's $8E) points [$04] at message $1CF0 through the
+# boot-time index $7F:71C0 and the week's text bank; then $8E:993C: LDA #$7F7F : STA $7F1200.
+TEXT_HOOK = 0x8E993C
+TEXT_HOOK_BYTES = bytes.fromhex('a97f7f8f00127f')
+MESSAGE_ID = 0x1CF0
+WEEK = 0x7FFFF9
+
+
+def changed_messages(W, P):
+    """{message number: the Item Fix version's bytes (with its end code)} for week W."""
+    import text as TX
+    base = D.lorom_pc(0xBC8000)
+    fe = bytes(W.rom[D.lorom_pc(0x9CC016):D.lorom_pc(0x9CC016) + 0x101])
+    raw = open(f'{ROOT_DIR}/bszelda_ast{W.week}.smc', 'rb').read()[0x200:]
+    msgs = None
+    for variant, patch in P[W.week].items():
+        new = bytearray(raw)
+        for o, v in patch.items():
+            new[o] = v
+        a = TX.messages(raw[base:base + 0x8000], fe)
+        b = TX.messages(bytes(new[base:base + 0x8000]), fe)
+        assert a and b and len(a) == len(b), f'item fix: week {W.week} {variant}: text'
+        got = {i: bytes(new[base + b[i]:base + b[i + 1]]) for i in range(len(a) - 1)
+               if raw[base + a[i]:base + a[i + 1]] != new[base + b[i]:base + b[i + 1]]}
+        assert msgs is None or msgs == got, f'item fix: week {W.week}: the official and MQ texts differ'
+        msgs = got
+    return msgs
+
+
+def install_text(out, weeks, P, alloc, read_opts):
+    """Hook $8E:993C: on an Item Fix file, the week's changed messages come from copies of the
+    patched versions. Returns report lines."""
+    from weekswitch import Asm, BNE, BEQ, JMP
+    import options as OP
+    lists = {}
+    for W in weeks:
+        if W.week not in P:
+            continue
+        ptrs = []
+        for i, body in sorted(changed_messages(W, P).items()):
+            f, c = alloc(len(body))
+            out[f:f + len(body)] = body
+            ptrs.append((i, c))
+        lists[W.week] = ptrs
+    W4 = next(W for W in weeks if W.week == 4)
+    o = W4.image_offset(D.lorom_pc(TEXT_HOOK))
+    for W in weeks:
+        if W.week in lists:
+            assert W.image_offset(D.lorom_pc(TEXT_HOOK)) == o, f'item fix: week {W.week} draws text elsewhere'
+    if bytes(out[o:o + 7]) != TEXT_HOOK_BYTES:
+        raise SystemExit('item fix: $8E:993C is not what the text hook expects')
+
+    def stub(org):                       # 16-bit M/X
+        a = Asm(org)
+        a(0xA9, 0x7F, 0x7F); a.long(0x8F, 0x7F1200)               # the original two instructions
+        a(0x08, 0xE2, 0x20)                                       # PHP : SEP #$20
+        a.long(0x22, read_opts); a(0x29, OP.ITEMFIX, (BNE, 'on'), (JMP, 'out'), 'on:')
+        for w, ptrs in lists.items():
+            a.long(0xAF, WEEK); a(0xC9, w, (BEQ, f'is{w}'), (JMP, f'w{w}'), f'is{w}:', 0xC2, 0x20)
+            a(0xAD, MESSAGE_ID & 0xFF, MESSAGE_ID >> 8)
+            for i, c in ptrs:
+                a(0xC9, i & 0xFF, i >> 8, (BNE, f'n{w}_{i}'))
+                a(0xA9, c & 0xFF, c >> 8 & 0xFF, 0x85, 0x04, 0xA9, c >> 16, 0x00, 0x85, 0x06, (JMP, 'out'))
+                a(f'n{w}_{i}:')
+            a((JMP, 'out'), f'w{w}:')
+        a('out:', 0x28, 0x6B)                                     # PLP : RTL
+        return a.done()
+    n = len(stub(0x808000))
+    f, s = alloc(n)
+    out[f:f + n] = stub(s)
+    out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea\xea\xea'
+    return [f'text: week {w}: messages ' + ', '.join(str(i) for i, _ in p) for w, p in lists.items()] + \
+           [f'text: hook at $8E:993C -> ${s:06X}']
