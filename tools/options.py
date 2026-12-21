@@ -19,7 +19,8 @@ SEL = 0x7EFFF4          # the bits being picked on the menus (no week uses $7EFF
 MQ = 0x01               # Master Quest indoors (tools/rooms.py)
 BOSSES = 0x02           # stronger bosses (tools/bosses.py)
 TIMELESS = 0x04         # the last minute loops (tools/timeless.py)
-NAMES = {'mq': MQ, 'bosses': BOSSES, 'timeless': TIMELESS}
+ITEMFIX = 0x08          # Item Fix, weeks 3-4 (tools/itemfix.py)
+NAMES = {'mq': MQ, 'bosses': BOSSES, 'timeless': TIMELESS, 'itemfix': ITEMFIX}
 
 
 def write(a):

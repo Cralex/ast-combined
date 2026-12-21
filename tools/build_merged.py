@@ -1899,6 +1899,13 @@ def main():
             import hud as HUD
             for line in HUD.install(out, [W4] + lows, alloc_st, read):
                 print('timeless hud: ' + line)
+        import itemfix as IF
+        P_IF = IF.load(ROOT)
+        if P_IF is None:
+            print('item fix: patches/itemfix/ not found, left out')
+        elif os.environ.get('IF_INVENTORY'):
+            for line in IF.inventory(out, [W4] + lows, P_IF):
+                print('item fix: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:
