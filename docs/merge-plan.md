@@ -1505,6 +1505,86 @@ loop); option off (minute `$30`), the same subtitles at the same times as the or
 **Regression** (option off): the same as before Timeless. Rooms 144/144 in weeks 1-3, week 4
 lockstep 1700/1700, and the exit differences are the same unstable third value as in 5ac.
 
+## 5ae. Item Fix per file (2026-12-20)
+
+Con and Duke Serkol's Item Fix (`patches/itemfix/`, the `_compl` patches): the shovel is kept,
+week 4 adds the magic cape and the mighty boomerang, and weeks 3 and 4 add the Book of Mudora
+(it gates D8 and the Master Sword stone, with some dialogue changes). The objective screen
+lists the items. Option bit `ITEMFIX` (`$08`), the fourth item on the new-game page, labelled
+**EXTRA ITEMS** (decided with the user: no week names, though only weeks 3 and 4 change). Week 3
+uses `w3_itemfix_compl`; week 4 uses `official_w4_itemfix_compl` or `mq_w4_itemfix_compl`,
+chosen by the file's Master Quest bit. The option is locked per file, so weeks 3 and 4 always
+agree (the readme warns that patching only one can leave week 4 unwinnable).
+
+Everything is in `tools/itemfix.py`, called from `build_merged.py` after the HUD. Every site
+checks that the image still holds the original week's bytes before it writes, so a clash with
+another feature's hook fails the build. `IF_INVENTORY=1` prints the patch's sites by place.
+
+**Text** (weeks 3 and 4). Messages 42, 51, 190, 324, 325, 326 and 343 change in week 4, and 190
+in week 3. 324 and 325 change length, so the index built at boot (`$9C:C097`) could not be
+reused. The text renderer's `LDA #$7F7F : STA $7F1200` at `$8E:993C` (shared, right after the
+per-week text-bank stub) becomes a JSL: on Item Fix files the stub looks the message number
+(`$1CF0`) up in the week's list and points `$04`/`$06` at the Item Fix copy. The official and
+MQ patches have the same text.
+
+**Rooms** (week 4). The patches change rooms `$1A-$1D $36 $3D $7C $8F` (official) and
+`$1A-$1D $56 $8F` (MQ). `rooms.install_variants` adds a dictionary in a spare window (week 4's
+blocks plus 530 new ones; no new tiles) and 88 own layers (44 KB), and puts a stub in front of
+week 4's room setup that picks the Item Fix tables by the Item Fix and MQ bits, else falls
+through to the MQ stub. The patch's other room-bank bytes are all dictionary entries of blocks
+no room uses. `check_variants` decodes all 576 Item Fix layers against the patched ROMs at
+build time (0 differences).
+
+**Code sites.** The patch's new routines in week 4's banks go where the patch puts them (the
+image still holds the original filler there, never read in the logs), except `$8A:F000`
+(the original reads `$8A:F000-F01D` as data) and the MQ version of `$89:F010`, which move to
+allocated space. Each changed instruction becomes a JSL or JML to a gate that keeps A and P,
+reads the options and runs the patched or the original code; gates in shared banks also check
+the week (`$7FFFF9`).
+- Week 3 and shared: `$8A:CC71` (each week's routine; week 3's moves to `$8A:F600`), the item
+  address table (`$89:8541`, item `$1D` at `$7EF357`: readers `$87:B597` and each week's
+  `$89:8643`), and the chest contents (a gate before the existing hook at `$81:DF9F`).
+- Week 4: the stores the patch drops or moves (`$80:8B14`, `$8C:E9B6`, `$82:A8D9`, `$82:D008`,
+  `$82:D99F`, `$89:A897`), calls sent elsewhere (`$82:E0FA`, `$89:830D`), the book check
+  (`$9B:B7F7`), `$9E:DEB8`, the branch edits (`$87:B0A4`, `$88:9183`, `$9F:A284`, `$9F:A05D`),
+  `$89:867A` (official or MQ), `$A0:9000` (the patch's `$9040` logic inlined, since builder stubs
+  now use `$A0:9040`) and the room list at `$87:94EB` (a gate before the existing hook, with an
+  Item Fix copy of the `$9F:96D2` list).
+
+**Data sites** (week 4).
+- Tables read with an index (`$88:9350`, `$88:C170`, `$89:84C3`, `$8A:D23B`, `$8A:E259-E25F`):
+  each reader (`$88:940F`, `$88:C43D`, `$88:C4D3`, `$88:C504`, `$8A:D37F`, `$8A:DA9C`, and the
+  four palette loads at `$8A:D8E3-D91F`) gets a gate that, on Item Fix files in week 4, compares
+  the index with those the patch changes and loads the patched value. The flags after are the
+  load's.
+- Room lists in `$9F`: the door lists (`$9F:81D1` + 3 x room; the patch edits the shared empty
+  list `$9F:8388`, used by 63 rooms, and room `$1D`'s at `$9F:840B`) and the item lists
+  (`$9F:9303` + 2 x room; room `$1D`'s at `$9F:9439`). Their readers in shared `$81` are already
+  per-week hooks (`$81:B76E`, `$81:B8A0`, `$81:DC4C`), so gates go in front of them and swap
+  the list pointer for an Item Fix copy. The build asserts that these lists cover every changed
+  byte in `$9F`.
+
+**Checks.**
+- Build time: the byte checks at every site, `check_variants` (0 differences), the text
+  compared with the patched ROMs' messages.
+- Jump tests (each site entered directly in the emulator with registers and memory set, option
+  on and off, and week 3 for the shared ones): text (messages 324, 42, 190 in week 4, 190 in
+  week 3), chests, `$8A:CC71`, the item address, all week 4 code sites, the data gates (each
+  changed index, a neighbouring index, and week 3) and the list pointers. All as expected.
+- New-game page: four items, START at row 20, EXTRA ITEMS toggles (screenshot).
+- Week 4 lockstep with the option on (new file, `--boot 4 --options itemfix` and
+  `mq,itemfix`) against the original week 4 with the official and MQ Item Fix patches (prepared
+  as `zt_orig4k_f.smc`): 1700/1700 samples each.
+- Regression with the option off: rooms 144/144 in weeks 1-3, week 4 lockstep 1700/1700. The
+  exit differences are the known unstable third value; this run also reached some exits that hang
+  in both the original and the merged image (week 2 `$051-$057`, week 3 `$051`, week 1 `$038`),
+  which show as differences only because the values after a hang are noise.
+- Not checked: a week 4 room sweep with the option on. Both the patched original and the merged
+  image stay in mode `03` from the sweep's save and never reach a room (the same happens with the
+  earlier MQ week 4 sweep), so it says nothing; the build-time layer check stands in for it.
+  Play testing (book chests, shovel, cape cave, boomerang, objective screen, the week 4 ending
+  with Timeless) is left to the user.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1521,7 +1601,7 @@ lockstep 1700/1700, and the exit differences are the same unstable third value a
 2. **FastROM: done for now (decided 2026-12-19).** `$9B`, `$89`, `$8C` and `$8F` still run slow
    (8-11% of each low week's code), probably too little to notice.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
-   5ac); Timeless is done (5ad: the loop and the hidden clock); next are
+   5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); next are
    translations (the flute line). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean

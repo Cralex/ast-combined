@@ -19,7 +19,8 @@ from weekswitch import Asm, BEQ, BNE, BMI, BPL, BRA, JMP, FONT
 import options as OP
 
 PAGE = 0x7EFFF3          # 0: the character row; n: this page, the fairy on item n - 1
-ITEMS = [('MASTER QUEST', OP.MQ), ('STRONGER BOSSES', OP.BOSSES), ('TIMELESS', OP.TIMELESS)]
+ITEMS = [('MASTER QUEST', OP.MQ), ('STRONGER BOSSES', OP.BOSSES), ('TIMELESS', OP.TIMELESS),
+         ('EXTRA ITEMS', OP.ITEMFIX)]
 ROW0, ROW_STEP, START_GAP = 11, 2, 1     # first item's row; START one row further down
 FAIRY_COL, LABEL_COL, VALUE_COL = 5, 8, 25
 CLEAR_ROWS, CLEAR_COLS = range(10, 22), range(3, 29)
