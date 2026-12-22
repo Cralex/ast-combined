@@ -1888,9 +1888,25 @@ back at what is there and clears what English added.
   - OPTIONS: NIHONGO between DEUTSCH and ENGLISH both ways; the file menu stays English.
   - Spanish, French and German subtitles, and the French and German pause menus, unchanged.
 
+**Item Fix's messages** (2026-12-22). On an Item Fix file, the eight messages Item Fix changes
+(week 4: 42, 51, 190, 324, 325, 326, 343; week 3: 190) show our wording in each language
+(unofficial; `lang.ITEMFIX_TEXT`, in each translation's own terms: Libro de Mudora, livre de
+Mudora, Buch von Mudora, ムドラの書). Each language and week gets a second pointer table with them,
+chosen in the language's text stub when the file has Item Fix on (`read_opts`, the options
+reader); without Item Fix, the translation's own messages as before. Pages the translations
+already had (the sword hint in 325) are kept as they wrote them.
+- Encoding: `lang.encode_text`. Spanish, French and German use their fonts' accent codes; the
+  build checks each line's width against the font's width table, at most 154 pixels (a line
+  past about 158 wraps over the box's first tile: a French line of 159 drew its "!" over the M
+  of the first line). Japanese uses the original renderer's characters (`JA_SINGLE`,
+  `JA_KANJI`: the codes and the 254 kanji of `FD xx`, read off the screen by drawing every code
+  in the Japanese-patched week 4), at most 14 a line.
+- Checks (emulator, Item Fix on): all seven week-4 messages in each language (first pages; the
+  later pages and the shovel's choice in French), week 3's 190 in each, English unchanged
+  (Item Fix's own text), and French with Item Fix off still the translation's.
+
 **Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
-languages keep their own translation of the original line. Item Fix's eight messages are
-English in every language until step 7 of the plan.
+languages keep their own translation of the original line.
 
 ## 5. Next steps
 

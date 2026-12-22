@@ -26,7 +26,7 @@ from collections import defaultdict
 import dis65816 as D
 import gfxsheets as G
 from weekswitch import Asm, BCC, BCS, BEQ, BNE, BPL, BRA, JMP
-from options import TIMELESS as OP_TIMELESS
+from options import TIMELESS as OP_TIMELESS, ITEMFIX as OP_ITEMFIX
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = {
@@ -186,6 +186,7 @@ FONT_PTR = 0x8E9E1C                 # CLC : ADC #$8000 : STA $04 : LDA #$00BE : 
 FONT_PTR_BYTES = bytes.fromhex('18690080850' '4a9be008506')
 FONT_WIDTH = 0x8E9E2B               # LDA $BE8C00,X (8-bit A, 16-bit X)
 FONT_WIDTH_BYTES = bytes.fromhex('bf008cbe')
+FONT_WIDTH_TABLE = 0xBE8C00
 ITEM_NAMES = 0x8AC4A5               # week 1: LDA $8DE02E,X : STA $00 : LDA #$00A3 : STA $02
 ITEM_TABLE, ITEM_COUNT = 0x8DE02E, 33
 ITEM_BANK = 0xA38000
@@ -523,6 +524,125 @@ def patched(W, P):
     return r
 
 
+# Item Fix's changed messages (tools/itemfix.py) in each language: our wording (unofficial), in
+# each translation's own terms. Shown on an Item Fix file in place of the translation's message.
+# Notation: '/' starts line 2 then line 3, [W] waits for a button, [S] scrolls a line in, <xx> is
+# a raw byte; the end code is added. Japanese: kana, the kanji of JA_KANJI, '　' a space.
+ITEMFIX_TEXT = {
+    'es': {
+        42: 'Ah, ¿Quieres la pala?/Son 100 rupias y será tuya/para siempre.[W][S]¿La quieres?'
+            '[S]  <44>No la quiero[S]    Sí, véndemela<FE><68>',
+        51: '¡El Boomerang Poderoso!/Puede derrotar enemigos/y traer objetos lejanos.',
+        190: '¡Encontraste el Libro de/Mudora! Con él puedes leer/el idioma antiguo de[W][S]Hyrule.',
+        324: '¡Qué raro! Siempre que salgo/de casa se pone a llover.',
+        325: '¡Qué raro! Siempre que salgo/de casa se pone a llover.[W][S]Por cierto, tu pareces muy'
+             '[S]fuerte.[W][S]Quizás tu puedas sacar esa[S]espada dentro del bosque.',
+        326: 'La Casa de los Carpinteros/A. Bumpkin y B. Bumpkin/Talan árboles si hace sol',
+        343: '¡Espera! No puedes ir aun./No has obtenido siete Tablas/de Piedra.[W][S]También necesitas'
+             '[S]el Libro de Mudora.'},
+    'fr': {
+        42: "Tu veux une pelle?/C'est 100 rubis, et elle sera/à toi pour toujours.[W][S]Ca te convient?"
+            "[S]  <44>Pas question![S]    Oui, je l'achète!<FE><68>",
+        51: 'Le boomerang puissant!/Il peut tuer les ennemis/et attraper des objets.',
+        190: 'Tu as trouvé le livre de/Mudora! Il permet de lire la/langue ancienne.',
+        324: "Bizarre... Chaque fois que je/sors de chez moi, il pleut!",
+        325: "Bizarre... Chaque fois que je/sors de chez moi, il pleut![W][S]Tu m'as l'air plutôt costaud!"
+             "[S]Tu devrais pouvoir retirer[S]l'épée de son socle[W][S]dans les bois.",
+        326: "Maison des bûcherons/A. Bumpkin et B. Bumpkin./Au travail s'il fait beau!",
+        343: "Attends! Tu ne peux pas/encore entrer. Tu n'as pas/trouvé les sept tablettes de"
+             "[W][S]pierre. Il te faut aussi le[S]livre de Mudora."},
+    'de': {
+        42: 'Du möchtest die Schaufel?/Sie kostet 100 Rubine und/gehört dann für immer dir.'
+            '[W][S]Sind wir im Geschäft?[S]  <44>Nie im Leben.[S]    Unbedingt! Her damit!<FE><68>',
+        51: 'Der mächtige Bumerang! Er/kann Gegner besiegen und/Gegenstände heranholen.',
+        190: 'Du hast das Buch von Mudora/gefunden! Damit kannst du/die alte Sprache lesen.',
+        324: 'Seltsam. Immer wenn ich das/Haus verlasse, fängt es an/zu regnen.',
+        325: 'Seltsam. Immer wenn ich das/Haus verlasse, fängt es an/zu regnen.[W][S]Übrigens, du siehst'
+             ' ziemlich[S]stark aus.[W][S]Du könntest in der Lage sein[S]das Schwert in den Wäldern'
+             '[S]herrauszuziehen.',
+        326: 'Das Haus der Holzfäller/A. Tölpel und B. Tölpel/Bei gutem Wetter beim Holzen.',
+        343: 'Halt! Du kannst nicht hinein/gehen. Du hast die sieben/Steintafeln noch nicht'
+             '[W][S]gesammelt. Und du brauchst[S]auch das Buch von Mudora.'},
+    'ja': {
+        42: 'あら　スコップね/100ルピーで/ずっと　あなたのものよ[W][S]よろしくって?[S]　　<E4>　やっぱり　いらない'
+            '[S]　　　　うん　かう<FE><68>',
+        51: 'すごい　ブーメランだ!/テキを　たおせるぞ!/アイテムが　とれるぞ!',
+        190: 'ムドラの書を　みつけた!/これで　いにしえ文字が/よめるようになった',
+        324: 'ふしぎだなあ/いえを　でると　いつも/雨が　ふりだすんだ',
+        325: 'ふしぎだなあ/いえを　でると　いつも/雨が　ふりだすんだ[W][S]ところできみは　つよそうだね'
+             '[S]森の奥にある　あの剣を[S]抜けるかもしれないね',
+        326: 'きこりA作B作のいえ/てんきのいいときは/木を切っています',
+        343: '待って!　まだ入っちゃダメ/石盤が　7枚そろっていないわ/それに　ムドラの書も　いるわ'},
+}
+ITEMFIX_WEEKS = {4: (42, 51, 190, 324, 325, 326, 343), 3: (190,)}
+# the characters of Spanish, French and German beyond A-Z, a-z and the space; digits from $34
+TEXT_CHARS = {'.': 0x41, ',': 0x42, '!': 0x3E, '?': 0x3F, "'": 0x4D, '-': 0x40}
+TEXT_ACCENTS = {'es': {'á': 0x4D, 'é': 0x5C, 'í': 0x5D, 'ó': 0x5E, 'ú': 0x5F, 'ñ': 0x59, '¿': 0x5A, '¡': 0x5B},
+                'fr': {'é': 0x5B, 'è': 0x5A, 'ê': 0x5C, 'à': 0x5D, 'â': 0x5F, 'ô': 0x59, 'û': 0x45, 'î': 0x46},
+                'de': {'ä': 0x5A, 'ö': 0x5C, 'ü': 0x5E, 'Ü': 0x5D, 'ß': 0x49}}
+LINE_WIDTH, JA_LINE = 154, 14           # pixels (the variable-width fonts: past ~158 the line wraps over
+                                        # the box's first tile); characters (Japanese)
+# the Japanese renderer's characters: single bytes, then FD xx (read off the screen, Japanese-patched week 4)
+JA_SINGLE = ('あいうえおやゆよかきくけこわをんさしすせそがぎぐたちつてとげござなにぬねのじずぜはひふへほぞだぢまみむめもづでど'
+             'らりるれろばびぶべぼぱぴぷぺぽゃゅょっぁぃぅぇぉアイウエオヤユヨカキクケコワヲンサシスセソガギグタチツテトゲゴザ'
+             'ナニヌネノジズゼハヒフヘホゾダヂマミムメモヅデドラリルレロバビブベボパピプペポャュョッァィゥェォ'
+             '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ『』?!、ー◀▶…。~')
+JA_KANJI = ('行会戻様言剣方無出本当国魔伝地図気人間法屋手恵裏取入口開呼闇道水若探今名目昔奥時使何'
+            '長配殿知力封々中全体残助忘東持集新世界両閉分災葉石盤失巣日客土貸異所深前急続場現在切小示大押神左'
+            '店生矢来帰老寄城声先注意逃印空黒外願雨者姫心私近勇子物悪真話怪西星化少君右立見買弓割部流教聞穴掘'
+            '粉夢住番家村礼事玉火盾光危救機申信旅役思向落帯倒画面変選同崩引早迷休追待投後森走占月二三四年第次'
+            '回放送楽父川字文刻書考連田国府矢耕司高戸靖広議辺弘遠藤演守哉感秘読山上解謎命枚項再梅元古代術祈兵'
+            '士止木抜作師念借天風銀自王結退動墓下来美')
+
+
+def encode_text(lang, s, widths=None):
+    """ITEMFIX_TEXT notation -> message bytes with the end code. widths: the language's width
+    table ($BE:8C00, $100 bytes), to check each line's width."""
+    out, line, w = bytearray(), 0, 0
+    lines = []
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if s.startswith('[W]', i) or s.startswith('[S]', i):
+            out.append(0xFA if s[i + 1] == 'W' else 0xF6); i += 3
+            lines.append(w); w = 0
+            continue
+        if c == '<':
+            out.append(int(s[i + 1:i + 3], 16)); i += 4
+            continue
+        if c == '/':
+            line += 1
+            out.append(0xF8 if line == 1 else 0xF9)
+            lines.append(w); w = 0
+        elif lang == 'ja':
+            if c == '　':
+                out.append(0xFF)
+            elif c in JA_SINGLE:
+                out.append(JA_SINGLE.index(c))
+            else:
+                out += bytes([0xFD, JA_KANJI.index(c)])
+            w += 1
+        else:
+            if c == ' ':
+                b = 0xFF
+            elif 'A' <= c <= 'Z':
+                b = ord(c) - 65
+            elif 'a' <= c <= 'z':
+                b = ord(c) - 97 + 0x1A
+            elif '0' <= c <= '9':
+                b = 0x34 + ord(c) - 48
+            else:
+                b = TEXT_ACCENTS[lang].get(c, TEXT_CHARS.get(c))
+                assert b is not None, f'{lang}: no character {c!r}'
+            out.append(b)
+            w += widths[b] if widths else 0
+        i += 1
+    lines.append(w)
+    limit = JA_LINE if lang == 'ja' else LINE_WIDTH
+    assert max(lines) <= limit, f'{lang}: a line of {max(lines)} in {s!r}'
+    return bytes(out + b'\xfb')
+
+
 def messages(rom, count=None, fe_rom=None, at=TEXT_BANK):
     """[message bytes] of a week's dialogue bank (tools/text.py's format). English: the walk
     must end at $FE5F. A translation: count messages from at (French ends at $FE9F; Japanese
@@ -614,8 +734,9 @@ def item_names(rom):
 
 
 class Install:
-    def __init__(self, out, weeks, patches, langs, alloc, read_lang, change=None, read_opts=None):
+    def __init__(self, out, weeks, patches, langs, alloc, read_lang, change=None, read_opts=None, itemfix_opts=None):
         self.out, self.alloc, self.read, self.change = out, alloc, read_lang, change
+        self.if_opts = itemfix_opts                 # the file options' reader when Item Fix is in
         self.opts = read_opts                       # the file options' reader when Timeless is in
         self.W = {W.week: W for W in weeks}
         self.langs = langs                          # codes in OPTIONS order, English first
@@ -699,6 +820,12 @@ class Install:
     # -- text ---------------------------------------------------------------------------------
     def text(self):
         tables = {}                                  # (lang index, week) -> table address
+        if_tables = {}                               # the same with Item Fix's messages
+        if_msgs = {}
+        if self.if_opts is not None:
+            import itemfix as IFX
+            P_IF = IFX.load(ROOT_DIR)
+            if_msgs = {w: IFX.changed_messages(self.orig[w], P_IF) if w in P_IF else {} for w in ITEMFIX_WEEKS}
         bodies, placed = {}, {}
         for li, lang in enumerate(self.langs):
             if lang == 'en':
@@ -725,6 +852,18 @@ class Install:
                 if ptrs not in placed:
                     placed[ptrs] = self.put(ptrs)
                 tables[(li, w)] = placed[ptrs]
+                if self.if_opts is not None and w in ITEMFIX_WEEKS:   # Item Fix's messages in our wording
+                    assert set(ITEMFIX_WEEKS[w]) == set(if_msgs[w]), f'item fix: week {w} changes {sorted(if_msgs[w])}'
+                    wt = None if lang == 'ja' else r[D.lorom_pc(FONT_WIDTH_TABLE):D.lorom_pc(FONT_WIDTH_TABLE) + 0x100]
+                    p2 = bytearray(ptrs)
+                    for i in ITEMFIX_WEEKS[w]:
+                        body = encode_text(lang, ITEMFIX_TEXT[lang][i], wt)
+                        if body not in bodies:
+                            bodies[body] = self.put(body)
+                        p2[3 * i:3 * i + 3] = bodies[body].to_bytes(3, 'little')
+                    if bytes(p2) not in placed:
+                        placed[bytes(p2)] = self.put(bytes(p2))
+                    if_tables[(li, w)] = placed[bytes(p2)]
                 b = D.lorom_pc(TEXT_BANK)
                 self.covered[(lang, w)] |= set(range(b, b + 0x8000))
         count = len(messages(self.orig[4].rom))
@@ -743,6 +882,11 @@ class Install:
                     a(0xC2, 0x30); a.long(0xAF, 0x7E0000 | MESSAGE_ID)
                     a(0xC9, count & 0xFF, count >> 8, (BCC, f'ok{li}_{w}'), (JMP, 'out'))
                     a(f'ok{li}_{w}:', 0x0A, 0x18); a.long(0x6F, 0x7E0000 | MESSAGE_ID); a(0xAA)   # X = message * 3
+                    if (li, w) in if_tables:             # an Item Fix file: its table
+                        a(0xDA, 0xE2, 0x20); a.long(0x22, self.if_opts); a(0xC2, 0x20, 0xFA, 0x29, OP_ITEMFIX, 0x00, (BEQ, f'pl{li}_{w}'))
+                        t2 = if_tables[(li, w)]
+                        a.long(0xBF, t2); a(0x85, 0x04); a.long(0xBF, t2 + 2); a(0x29, 0xFF, 0x00, 0x85, 0x06, (JMP, 'out'))
+                        a(f'pl{li}_{w}:')
                     a.long(0xBF, t); a(0x85, 0x04); a.long(0xBF, t + 2); a(0x29, 0xFF, 0x00, 0x85, 0x06, (JMP, 'out'))
                     a(f'nw{li}_{w}:')
                 a(f'n{li}:')
@@ -760,6 +904,8 @@ class Install:
             s = self.put_code(lambda org: stub(org, before))
             self.out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea' * 3
             n.append(f'${self.cpu_of(o):06X} -> ${s:06X}')
+        if if_tables:
+            self.report.append('text: Item Fix messages (' + ', '.join(sorted({self.langs[li] for li, _ in if_tables})) + ')')
         self.report.append(f'text: {len(bodies)} messages ({sum(map(len, bodies)) // 1024} KB), '
                            f'{len(set(tables.values()))} pointer tables; renderer hooks ' + ', '.join(n))
 
@@ -1607,11 +1753,11 @@ class Install:
                                      ' '.join(f'${snes(s):06X}+{e - s + 1}' for s, e in rs[:12]))
 
 
-def install(out, weeks, alloc, read_lang, langs, change=None, read_opts=None, root=ROOT_DIR):
+def install(out, weeks, alloc, read_lang, langs, change=None, read_opts=None, root=ROOT_DIR, itemfix_opts=None):
     """langs: the OPTIONS page's language codes (English first). read_opts: the file options'
     reader, when Timeless is in (German's own last-minute subtitles). Returns report lines."""
     P = load(root)
-    I = Install(out, weeks, P, langs, alloc, read_lang, change, read_opts)
+    I = Install(out, weeks, P, langs, alloc, read_lang, change, read_opts, itemfix_opts)
     I.text()
     I.font()
     I.items()

@@ -1932,7 +1932,7 @@ def main():
         if len(LANG_SETUP.get('langs', [])) > 1:
             import lang as LG
             for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs'], LANG_SETUP['change'],
-                                timeless_opts):
+                                timeless_opts, itemfix_opts=read if P_IF is not None else None):
                 print('languages: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)
