@@ -1902,6 +1902,7 @@ def main():
             print('stronger bosses: ' + line)
         import timeless as TLS
         rep = TLS.install(out, [W4] + lows, alloc_st, read, ROOT, W4.address)
+        timeless_opts = read if rep is not None else None
         if rep is None:
             print('timeless: patches/timeless/ not found, left out')
         for line in rep or []:
@@ -1930,7 +1931,8 @@ def main():
         # translations, by the cartridge's language (tools/lang.py)
         if len(LANG_SETUP.get('langs', [])) > 1:
             import lang as LG
-            for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs'], LANG_SETUP['change']):
+            for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs'], LANG_SETUP['change'],
+                                timeless_opts):
                 print('languages: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)

@@ -46,6 +46,7 @@ class Asm:
     def __call__(self, *items):
         for x in items:
             if isinstance(x, str) and x.endswith(':'):
+                assert x[:-1] not in self.labels, f'label {x[:-1]} twice'
                 self.labels[x[:-1]] = self.org + len(self.b)
             elif isinstance(x, tuple):            # (opcode, label): branch or JSR to label
                 op, lab = x

@@ -1658,8 +1658,7 @@ French work built:
   D: the menu font's D goes into its first blank tile (`$47`).
 - Pause menu: the item names and the action words (ALZA, LEE, HABLA, TIRA, CORRE, NADA) in the
   `$8A` tables (`lang.MENU_ITEMS`, `lang.MENU_ACTIONS`, built by `lang.menu_text`), in a twin of
-  each `$8A` copy (windows `$35` and `$37`; French's moved to `$34` and `$36`), chosen by the same
-  data-bank gates as French. The labels drawn as word tiles (TIME, SCORE, EQUIPMENT) are still
+  each `$8A` copy (windows `$37` and `$33` today), chosen by the same data-bank gates as French. The labels drawn as word tiles (TIME, SCORE, EQUIPMENT) are still
   English.
 - Broadcast subtitles: all 406 cards translated (`tools/subs_es.txt`, keyed by the English
   card's text, speaker portraits kept where they were). The build decodes each week's English
@@ -1694,7 +1693,7 @@ French work built:
   to `$8A`), straight-line tile writes in `$8A` code, and adds `$1800` bytes of tiles that its
   `$AF:A000` uploads to VRAM `$7000` at `$8E:93A2`, before the RAW sheets go up behind them.
   - Each copy of `$8A` (week 4's, shared by week 3; week 1's in window `$96`, shared by week 2)
-    gets a twin in a spare window (`$36`, `$37`): the image's bank with the patch's bytes. Every
+    gets a twin in a spare window (`$36`, `$32` today): the image's bank with the patch's bytes. Every
     `PHB : PHK : PLB` in `$8A` (16 per copy) becomes a gate that sets the data bank to the twin
     in French (`PEA : PLB : PLB`); the instruction after it goes along (a final `JSR` as
     `PEA return-1 : JML`, so its RTS comes back to `$8A`). At `$8A:E63F` a branch lands on the
@@ -1758,60 +1757,121 @@ French work built:
   GARÇON, FILLE, LINK. The continue screen was not reached in the emulator (a forced game over
   went back to play); its two French tilemaps in the image equal the patched ROM's.
 
-**German (analysis, 2026-12-21; not built yet).** `ger_translation_v2.zip`. The inventory
-counts 1.4 KB of changed code in about 85 runs, but most of it is the patch's older base, not
-translation: the patch was made on the release before ours and writes back the older code
-wherever our base differs. Disassembled side by side (week 4, and week 1 where it differs):
-- **Base differences, to drop:** `$80:8049/8181/81C9/899E/8B65/8B7C` (our base's hooks such as
+**German** (2026-12-21; the intro and end screens are build options). `ger_translation_v2.zip`.
+The inventory counts 1.4 KB of changed code in about 85 runs, but most of it is the patch's
+older base, not translation: the patch was made on the release before ours and writes back the
+older code wherever our base differs.
+- **Dropped as base differences** (`lang.DROPPED['de']`, read side by side, week 4 and week 1
+  where it differs): `$80:8049/8181/81C9/899E/8B65/8B7C` (our base's hooks such as
   `JSL $80F9C0`, `JSR $F760`, `JSR $F6E0`, and the BS-X check's `BRA` turned back into `BNE`);
   the routines our base keeps in `$80:F6E0-F9C0` and their callers (`$81:D03D`, `$85:E10B`,
-  `$86:C6E1`, `$89:877C`: `JSL $80F720/F740/F6F0` back to plain `STA`/`ADC` of the item counts);
-  `$82:906D`, `$83:F000-F0E8`, `$87:AEA7`, `$8D:AA63` (the hooks the other patches also undo);
-  `$89:E5F3` (weeks 1-2); `$8C:CFB4` and `$8C:DE00` (week 1); `$9C:CBC2`, `$9C:D1D3`,
-  `$9C:D220-D2AC` (our base's routines there, which the builder continuation overwrites);
-  `$A0:8044-806C`, `$A0:810D`, `$A0:88B0-8A28` (our base's broadcast hooks); `$A4:87BC`,
-  `$87CC`, `$8C28`, `$8C78` (our base keeps the file's week byte at `$7FFFB8`); `$A6:879D-87D1`,
-  `$8890`, `$8F0E-8F22` (the continue screen's older joypad reading); `$B8:8000`, `$80F6`,
-  `$8800-88C2` (the subtitle driver: German's `$B8:8800` is our base's `$B8:882B`, shifted);
-  the header.
-- **Also dropped:** the room banks (`$AA-$AF`, about 10 KB in week 4: an older indoors version);
-  the intro (`$A8` code, `$A5:FB45-FBBD`, as French: the slideshow build option); the
-  end-of-week screens (`$B2-$B7`, with their code at `$B2:810C/813B`).
+  `$86:C6E1`, `$89:877C`); `$82:906D`, `$83:F000-F0E8`, `$87:AEA7`, `$8D:AA63` (the hooks the
+  other patches also undo); `$89:E5F3` (weeks 1-2); `$8C:CFB4` and `$8C:DE00` (week 1);
+  `$9C:CBC2`, `$9C:D1D3`; `$A0:8044-806C`, `$A0:8080-80BB` (week 1), `$A0:810D`,
+  `$A0:88B0-8A28`, `$A0:9000` (our base's broadcast hooks); `$A4:87BC`, `$87CC`, `$8C28`,
+  `$8C78` (our base keeps the file's week byte at `$7FFFB8`); `$A6:879D-87D1`, `$8890`,
+  `$8F0E-8F22` (the continue screen's older joypad reading); `$B8:8000`, `$80F6`, `$8180`,
+  `$8800-88ED` (the subtitle driver: German's `$B8:8800` is our base's `$B8:882B`, shifted);
+  week 1's `$E000` card written `$80` bytes later, and a copy of it at `$BA:E000` (weeks 3-4)
+  that nothing reads; the header. Also `$A4:F021` (a joypad routine for the patch's own menu
+  code). Not text, and dropped as probably base differences as well: `$8C:8161` (and its place
+  in the other weeks: map16 entries given the priority bit), `$8C:ECD7`, `$9F:90F9` (two
+  values `$23` to `$17`), `$96:B618` (weeks 1-2, unlogged).
+- **Also dropped:** the room banks (`$AA-$AF` outside the half that holds the tiles below,
+  `lang.DROPPED_ROOMS`: an older indoors version); the intro (`$A8`, `$A5`, `$B1`, as French:
+  the slideshow build option); the end-of-week screens (`$B2-$B7`).
 - **Text:** 364 messages per week in two banks. The patch's index builder walks `$BC:8000`
   until the start pointer equals `$FF08` (weeks 1-2) or `$FF09` (weeks 3-4): messages 0-340.
-  Then it goes on at `$9C:D210`, walking `$BD:8000` until `$8A79`. The renderer picks the bank
-  by message number (`$8E:9937` `JSR $F430`: `$BD` from message 341, `CPX #$02AA`). Our
-  per-language pointer tables hold 24-bit pointers, so none of this code is needed: the build
-  replays the two walks exactly (the first `$BD` message is never indexed; check it with the
-  jump test) and places the messages. About 33 KB per week (deduplicated across weeks).
-  `$8E:9E56` (`JSL $BDFF00`) is our base's `$BC:FF00` routine moved, as in French.
-- **Font:** `$BE:8924-8BDE` (glyphs and widths of the umlaut characters, inside `lang.FONT`),
-  and the week's item names (`$8D:E030` table, `$A3` strings) in **every** week, where French
-  changes them only in week 1, so the `$A3` gate needs the other weeks' sites as well.
-- **Pause menu, HUD, dungeon map:** `$8A` tables and tile writes as in French (`$8AC1AD-C1F2`,
-  week 1 only; `$8AD644`, `$8AD65B-D67D`), so a third `$8A` twin per copy (two more spare
-  windows). The BG3 tiles: `$1800` bytes uploaded to VRAM `$7000` by `$BA:A000` (weeks 3-4) or
-  `$AF:A000` (weeks 1-2), the same routine as French's, called at `$8E:93A2` **and at
-  `$A0:80D9`** (before the broadcast's `JML $808971`; a gate in each week's `$A0`).
-- **File screens:** the menu font's tiles `$33-$37` are redrawn as Ä, Ö, D, H, J, for JUNGE,
-  MÄDCHEN (new-game names, `$A4:8630` and `$A4:8A90`, 7 letters) and LÖSCHE (ERASE,
-  `$A4:8950`); START stays. Our font already has D, H and J, so German adds Ä and Ö (and Ü if a
-  tilemap uses it) in the menu font's 29 free tiles (`$3D-$42`, `$47-$5D`; Spanish's D went into the continue
-  screen's font, not this one) and draws these words through
-  `lang.MENU_WORDS` and the mascot-name gate. The footer (`$A4` tilemap) and RESULTS (`$A6`)
-  through `TILEMAP_COPIES`, with the letters mapped from the patch's tiles to ours.
-- **Subtitles:** the patch re-times them. It rewrites the schedule (`$B8:8530-86BD`, about 200
-  bytes per week) and draws more cards (pictures `$9080-$CCFF`, about 15 KB per week; week 1
-  also redraws the blank card at `$E000`). It leaves the tile block alone: the umlauts come from
-  the BG3 tile upload above. So German needs a schedule copy per week as well as the pictures,
-  with Timeless's edits to the schedule (`timeless`: entries `1B8`, `1BA`, ... at `$B8:8097`)
-  made in the copy too, and a gate where the schedule is read. Also `$B8:814A`: the patch NOPs
-  the tile block's DMA trigger (`STA $420B`); find out whether that's its base or needed.
-- **Still to identify** (in the emulator): `$8C:8161` / `$8C:8231` (3 bytes, `0D 2C 4D` to
-  `2D 2C 6D`), `$8C:ECD7`, `$9F:90F9` and `$9104` (`$23` to `$17`), `$BA:E000` (128 bytes,
-  week 4), sheet bytes in `$96` (3, week 4).
-- **Size:** text about 33 KB, subtitles about 60 KB plus schedules, tiles 6 KB, font and menus a
-  few KB: under 110 KB of the slide area.
+  Then it goes on at `$9C:D210`, walking `$BD:8000` until `$8A79` (`$8A7A` in week 3); the
+  first `$BD` message (1-2 filler bytes) gets no number, so 341-363 follow. The renderer picks
+  the bank by message number (`$8E:F430`, `CPX #$02AA`). Our pointer tables hold 24-bit
+  pointers, so `lang.messages_two_banks` replays the two walks and none of that code is needed
+  (dropped: `$8E:9937`, `$8E:F430`, `$9C:C0F1`, `$9C:D210-D2AC`). `$9C:8247` (English
+  "TEMPLE" to "PALACE", a string English shows) is dropped too. `$8E:9E56` (`JSL $BDFF00`) is
+  our base's `$BC:FF00` routine moved, as in French (`lang.Install.drops` asserts the bytes).
+- **Font:** glyphs and widths of the umlauts, in `lang.FONT`; the week 1 item names (`$A3`),
+  as French.
+- **Pause menu, HUD, dungeon map:** as French (`$8A` twins, the data-bank gates, the HUD's MVN,
+  `MENU_CODE` gates), with one difference: German changes `$8A` differently in weeks that
+  share a copy (weeks 1 and 2: the item names' centring at `$8A:DE5A`, `$8A:E000`; weeks 3
+  and 4: `$8A:E132`, `$E208`, the action words at `$E4EA`, `$E513`, a HUD byte at `$ED98`).
+  So each copy gets one twin per group of weeks with the same bytes (German: four, windows
+  `$35`, `$34`, `$31`, `$30`), and the gates pick the twin by the running week
+  (`lang.Install.by_week`: `$7FFFF9`, registers kept). The patch translates the LIFT action
+  word (entry 0) only in week 3 and entry 2 only in weeks 3 and 4, so week 1 and 2 files
+  showed LIFT; `lang.Install.fill_actions` copies those entries from the weeks that have them.
+  - The BG3 tiles: `$1800` bytes uploaded to VRAM `$7000` by `$AF:A000` (weeks 1-2) or
+    `$BA:A000` (weeks 3-4), the same routine as French's (the copies are identical: one copy,
+    one upload routine), called at `$8E:93A2` (the `TILES` gate, now with a variant per patch
+    language) and at `$A0:80D9`, before the broadcast's `JML $808971`: a gate in each week's
+    `$A0` runs the upload and then the week's own JML (week 3's goes to `$928971`).
+- **File screens:** the patch redraws the menu font's tiles `$33-$38` as Ä, Ö, D, H, J, Ü and
+  the continue screen font's `$47` as H. `lang.TILEMAP_TILES` maps those tiles in the patch's
+  tilemaps to our letters; letters our fonts lack (Ä, Ö, Ü in the menu font, from `$3D`; H in
+  the continue screen's, after Spanish's D) are copied from the patch into blank tiles.
+  LÖSCHE (ERASE), JUNGE and MÄDCHEN through `lang.MENU_WORDS` and the mascot-name gate (Ä is
+  one tile, so no marks row). The title's Ü and RESULTS (`$A6`) come from the patch's
+  tilemaps. The patch's footer takes two rows (GESPEICHERT WIRD / AUTOMATISCH) and our OPTIONS
+  item needs the upper one, so ours says AUTOMATISCHE SPEICHERUNG in one row
+  (`lang.TILEMAP_TEXT`, which now goes over a patch's bytes).
+- **Subtitles:** the patch re-times them: its own schedule (`$B8:8500`, 224 words) and more
+  cards (`$9000-$CCFF`). Per week, a copy of both (12 picture sets and 4 schedules for the
+  three languages, 163 KB). The schedule is read twice, `$B8:80A7` (`LDA $8500,X :
+  CMP #$9000`) and `$B8:80C9` (in the picture DMA's gate): in German both read the copy. The
+  patch NOPs the tile block's DMA trigger (`$B8:814A`): its letters come with the BG3 tiles
+  above, and the block would overwrite them; the block gate's German variant leaves the routine
+  before the DMA. Timeless: its stub (`$B8:8097`) turns the English schedule's last-minute
+  indexes into blank ones, but German has its cards elsewhere (week 4: `$DD`, `$DE`), so with
+  Timeless in the build (`read_opts` passed to `lang.install`) German's read also gives `$9000`
+  for German's own last-minute entries when the file has the option.
+- **Checks** (week 4 and week 1 unless stated):
+  - Messages 1, 42, 190, 324, 341, 352, 363 shown by message number in play: the same German
+    text as the German-patched original (both banks; 363 is "Wenn du Grabsteine nicht
+    verschieben kannst..."). HUD (ZEIT, ENERGIE) as in the original.
+  - Pause menu, all four weeks: PFEILE & BOGEN, TAFELN, AUSRÜSTUNG, HEBEN, LESEN, SPRECHEN,
+    ZIEHEN, LAUFEN, SCHWIMMEN, ZEIT, PUNKTE (the original with its save shows the same labels;
+    weeks 1 and 2 showed LIFT before `fill_actions`).
+  - Subtitles from minute 6 for 70 seconds: the row in VRAM `$6340` goes through the same six
+    contents at the same minutes as in the German original, and VRAM `$70F0` (the letters) is
+    the same. Week 4 from minute `$37`: without the Timeless option the same two cards as the
+    original; with it none, and the minute loops.
+  - File menu: LÖSCHE, OPTIONS and the one-row footer; the new-game menu JUNGE and MÄDCHEN;
+    OPTIONS from German to English (Right) and French to Spanish (Left). The three German
+    tilemaps checked cell by cell against the patched ROM through both fonts: the title and
+    RESULTS screens draw the same glyphs, the footer rows differ as intended.
+  - Spanish and French tilemaps byte-identical to the previous build's.
+
+**Japanese (analysis, 2026-12-21; not built yet).** `ast_restore_japa.zip` restores the
+original Japanese script and text engine, which the English ROMs still carry, so most of the
+patch points back at what is there and clears what English added:
+- **Text:** the Japanese script is still at `$9C:8000-C072` in every week (the same in all
+  four; the patch edits 484 bytes near the start). The index builder is pointed back at it
+  (`$9C:C0A5` bank `$9C`, end `CMP #$C073`) and the renderer's bank at `$8E:9937`. The walk
+  gives 365 messages, one more than English: check the numbering against English before
+  using our pointer tables. `$BC` (the English script), `$A3:8000` (week 1's English item
+  names) and our base's `$BC:FF00` routine are zeroed by the patch: drop.
+- **Text engine:** the English translation's variable-width renderer is replaced by the
+  original fixed-width one (kana and kanji, `FD xx` two-byte codes): `$8E:9E0A-9ED5`, with
+  small changes at `$8E:9829` (our base's `JSL $979000` back to the original), `$8E:9B6F`
+  (digits), `$8E:9D78`, `$8E:A4E6-A509` and `$8E:A532` (the pixel position `$1CFF` is not
+  used). It calls `$8E:9F7A` and `$8E:9EDD`, which English still has; a copy in the slide
+  area needs a few `JSR : RTL` trampolines in each `$8E` copy (week 4's and `$A7`). The
+  glyphs: `$BE:8000-8CFF` changes (2.8 KB) as in the other languages.
+- **Pause menu and HUD:** label pictures in the sheet streams (`$96`/`$97`, two streams of
+  3.1 KB and 1.2 KB, positions per week), switched by the sheet gates like Spanish; the item
+  names' pointer table `$8D:E02E`; `$8A` data (a twin per copy, as French) and five code runs
+  that move the action words one cell left (`$8A:D064-D09A`, `$D1B3`, `$D362`, `$D3B8-D3F7`,
+  `$D430`: gates). Week 1-2 item-name code `$8A:C1A7`, `$C4AC`. These use the game's sheets
+  and BG3 tiles, not the file menu's font.
+- **File screens:** the patch leaves them English (no `$A4`/`$A6` changes but a base
+  difference). A Japanese file menu would be ours, in kana drawn into the free tiles: 26 left
+  in the menu font after German (29 less Ä, Ö, Ü), 21 in the continue screen's font.
+- **Base differences to drop:** `$80:D4BA`, `$80:D51D`, `$82:F4BB`, `$83:F000-F0E8`,
+  `$87:AEA7`, `$8D:AA63`, `$97:9000` (our base's routine, back to `$FF` fill), `$9C:CB51`,
+  `$9C:CC22`, `$A4:8A84`, `$B8:8182`, `$86:D9B3`, `$8C:E656`, `$8C:ECD7`; to identify:
+  `$82:85C4` (6 bytes, weeks 1-3), `$91:9219`, `$91:939A` (sheet bytes), `$BE:9000` (week 1).
+- **Size:** about 16 KB of text, 3 KB of font, 4 KB of sheets per set, plus the renderer:
+  well under 50 KB.
 
 **Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
 languages keep their own translation of the original line. Item Fix's eight messages are
@@ -1834,7 +1894,7 @@ English in every language until step 7 of the plan.
    (8-11% of each low week's code), probably too little to notice.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
    5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
-   are under way (5af: Spanish done; French, Japanese, German next). Mascots:
+   are under way (5af: Spanish, French and German done; Japanese next). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

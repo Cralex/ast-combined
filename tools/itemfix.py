@@ -454,12 +454,12 @@ class Sites:
         self.gate(0x89867A, bytes.fromhex('c220bfe1ea8a228ceb8a'), False, p867a,
                   seq((0xC2, 0x20), L(0xBF, 0x8AEAE1), L(0x22, 0x8AEB8C), L(0x5C, 0x898684)), kind='jml')
         # $A0:9000 CPX #$000E : BNE $9008 (16-bit): the patch first runs its $9040
-        def tail(a):
-            a(0xE0, 0x0E, 0x00, (BNE, 'nx')); a.long(0x5C, 0xA09005); a('nx:'); a.long(0x5C, 0xA09008)
+        def tail(a, nx='nx'):
+            a(0xE0, 0x0E, 0x00, (BNE, nx)); a.long(0x5C, 0xA09005); a(nx + ':'); a.long(0x5C, 0xA09008)
         def a9000(a):
             a(0x48, 0xA5, 0xA0, 0xC9, 0x1D, 0x00, (BNE, 'skip'))
             a(0xA9, 0xE2, 0x08); a.long(0x8F, 0x7E35E0); a(0xA9, 0xE1, 0x08); a.long(0x8F, 0x7E35E2)
-            a('skip:', 0x68); tail(a)
+            a('skip:', 0x68); tail(a, 'nx_on')
         self.gate(0xA09000, bytes.fromhex('e00e00d0'), True, a9000, tail, kind='jml')
         self.room_list()
 
