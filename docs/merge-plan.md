@@ -1841,37 +1841,45 @@ older code wherever our base differs.
     RESULTS screens draw the same glyphs, the footer rows differ as intended.
   - Spanish and French tilemaps byte-identical to the previous build's.
 
-**Japanese (analysis, 2026-12-21; not built yet).** `ast_restore_japa.zip` restores the
-original Japanese script and text engine, which the English ROMs still carry, so most of the
-patch points back at what is there and clears what English added:
-- **Text:** the Japanese script is still at `$9C:8000-C072` in every week (the same in all
-  four; the patch edits 484 bytes near the start). The index builder is pointed back at it
-  (`$9C:C0A5` bank `$9C`, end `CMP #$C073`) and the renderer's bank at `$8E:9937`. The walk
-  gives 365 messages, one more than English: check the numbering against English before
-  using our pointer tables. `$BC` (the English script), `$A3:8000` (week 1's English item
-  names) and our base's `$BC:FF00` routine are zeroed by the patch: drop.
-- **Text engine:** the English translation's variable-width renderer is replaced by the
-  original fixed-width one (kana and kanji, `FD xx` two-byte codes): `$8E:9E0A-9ED5`, with
-  small changes at `$8E:9829` (our base's `JSL $979000` back to the original), `$8E:9B6F`
-  (digits), `$8E:9D78`, `$8E:A4E6-A509` and `$8E:A532` (the pixel position `$1CFF` is not
-  used). It calls `$8E:9F7A` and `$8E:9EDD`, which English still has; a copy in the slide
-  area needs a few `JSR : RTL` trampolines in each `$8E` copy (week 4's and `$A7`). The
-  glyphs: `$BE:8000-8CFF` changes (2.8 KB) as in the other languages.
-- **Pause menu and HUD:** label pictures in the sheet streams (`$96`/`$97`, two streams of
-  3.1 KB and 1.2 KB, positions per week), switched by the sheet gates like Spanish; the item
-  names' pointer table `$8D:E02E`; `$8A` data (a twin per copy, as French) and five code runs
-  that move the action words one cell left (`$8A:D064-D09A`, `$D1B3`, `$D362`, `$D3B8-D3F7`,
-  `$D430`: gates). Week 1-2 item-name code `$8A:C1A7`, `$C4AC`. These use the game's sheets
-  and BG3 tiles, not the file menu's font.
-- **File screens:** the patch leaves them English (no `$A4`/`$A6` changes but a base
-  difference). A Japanese file menu would be ours, in kana drawn into the free tiles: 26 left
-  in the menu font after German (29 less Ä, Ö, Ü), 21 in the continue screen's font.
-- **Base differences to drop:** `$80:D4BA`, `$80:D51D`, `$82:F4BB`, `$83:F000-F0E8`,
-  `$87:AEA7`, `$8D:AA63`, `$97:9000` (our base's routine, back to `$FF` fill), `$9C:CB51`,
-  `$9C:CC22`, `$A4:8A84`, `$B8:8182`, `$86:D9B3`, `$8C:E656`, `$8C:ECD7`; to identify:
-  `$82:85C4` (6 bytes, weeks 1-3), `$91:9219`, `$91:939A` (sheet bytes), `$BE:9000` (week 1).
-- **Size:** about 16 KB of text, 3 KB of font, 4 KB of sheets per set, plus the renderer:
-  well under 50 KB.
+**Japanese (built and checked, 2026-12-22).** `ast_restore_japa.zip` restores the original
+Japanese script and text engine, which the English ROMs still carry, so most of the patch points
+back at what is there and clears what English added.
+- **Text:** the original script is still at `$9C:8000-C072` in every week (the same in all four
+  after the patch, which edits 484 bytes). It is read in place: the walk to `$C073` gives 365
+  messages, numbered as English through 363; 364 is extra and never shown. The pointer table
+  for Japanese points into `$9C`, through the same index and renderer stubs as the others.
+- **Renderer:** the patch puts the original fixed-width renderer back (kana and kanji, `FD xx`
+  two-byte codes; font `$8E:B1D7`, table `$8E:E9F8`, both still in the image). Six sites in
+  each `$8E` copy (week 4's and `$A7`), 12 gates: `$9829`, `$9B6F`, `$9D78`, `$9E0A-9ED5`,
+  `$A4E6-A509`, `$A530`. The Japanese variant is the patch's code moved to the slide area:
+  `JSR` becomes `PHK : PEA ret-1 : PEA rtl-1 : JML` through the copy's own `RTL` at `$833D`,
+  and branches out of the run become the opposite branch over a `JML`. The other languages
+  run the original bytes moved the same way. `$9829` is our hook (`JML`/`JSL`), kept for them.
+  The `$BE` font is never read in Japanese (checked on the patched original with a read
+  callback), so it gets no copy.
+- **Pause menu:** label pictures in the sheet streams (`$71 $72 $78 $DC $DD $DE` in every week),
+  switched by the sheet gates. The `$8A` data in a twin per copy (weeks 1-2 window `$33`,
+  weeks 3-4 `$2E`), and the code runs that move the action words (`JA_MENU_CODE`), merged
+  with the other languages' runs into one set of gates. Week 1's item names: the patch's
+  routine (`$8A:C4A5`) with its tables `$8D:E02E` (pointers and the kana-to-tile table,
+  0x17C bytes), moved and gated like the other languages'. The HUD stays TIME/LIFE, as in the
+  original Japanese broadcast.
+- **Subtitles:** none. The original broadcast had none, and the patch's kana take the letters'
+  tiles (the patched ROM shows kana garbage on the subtitle line), so Japanese gets a
+  schedule of blanks.
+- **File screens:** English (the patch leaves them alone). A kana file menu would be ours: 26
+  free tiles left in the menu font, 21 in the continue screen's font.
+- **Dropped:** our base's routines and hooks (`$80:D4BA`, `$80:D51D`, `$82:F4BB`, `$83:F000`,
+  `$87:AEA7`, `$8D:AA63`, `$97:9000`, `$9C:CB51`, `$9C:CC22`, `$A4:8A84`, `$B8:8182`, `$86:D9B3`,
+  `$8C:E656`, `$8C:ECD7`), what the stubs do (`$9C:C0A5`, `$9C:C0F1`, `$8E:9937`), the zeroed
+  or restored banks (`$BC`, `$A3:8000`, `$BE:8000`), and four small runs that change nothing
+  visible (`$82:85C4`, `$8D:E1AA`, `$91:9219`, `$91:939A`).
+- **Checks** (emulator, against the Japanese-patched originals):
+  - Messages 42 and 363 (week 4) and 190 and 341 (week 1): the text box pixel for pixel.
+  - Pause menu in all four weeks, with week 1's item names: identical.
+  - Subtitles: the line stays blank through minute 6 (the others show their 6 cards).
+  - OPTIONS: NIHONGO between DEUTSCH and ENGLISH both ways; the file menu stays English.
+  - Spanish, French and German subtitles, and the French and German pause menus, unchanged.
 
 **Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
 languages keep their own translation of the original line. Item Fix's eight messages are
@@ -1894,7 +1902,7 @@ English in every language until step 7 of the plan.
    (8-11% of each low week's code), probably too little to notice.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
    5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
-   are under way (5af: Spanish, French and German done; Japanese next). Mascots:
+   are under way (5af: Spanish, French, German and Japanese done). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.
