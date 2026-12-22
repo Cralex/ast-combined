@@ -308,6 +308,98 @@ MENU_ITEMS = {'es': {
     28: ('ARCO Y  ', ' FLECHAS'), 29: ('        ', '   ARCO '), 30: ('FLECHAS ', 'DE PLATA')}}
 MENU_ACTIONS = {'es': {0: 'ALZA~', 1: 'ALZA~', 2: 'ALZA~', 3: 'ALZA~', 4: ' LEE ', 5: 'HABLA',
                        7: 'TIRA ', 8: 'CORRE', 9: ' NADA'}}
+# Labels drawn as BG3 tiles of the menu sheets (2bpp, $10 bytes a tile; tiles $00-$7F from sheet
+# $71 or $DD, $80-$FF from $72 or $DE, $100-$17F from $DC) that a language's patch leaves English:
+# our wording, drawn into that language's copies of the sheets. Styles: 'hud' letters (colour 2)
+# with a shadow (colour 3) right of and below them, on colour 0, rows 0-5 (TIME, SCORE, VIDA);
+# 'box' letters (colour 2) on colour 3, rows 1-5 (EQUIPMENT, OBJE). Spanish: TIEMPO does not fit
+# TIME's two tiles.
+LABEL_SHEETS = ((0x00, (0x71, 0xDD)), (0x80, (0x72, 0xDE)), (0x100, (0xDC,)))
+LABELS = {'es': [((0x121, 0x122), 'hud3', 0, 1, 'HORA', 0x1ee347fa),                 # TIME
+                 ((0x144, 0x145, 0x146, 0x147), 'hud4', 2, 1, 'PUNTOS', 0x00b9850b),  # SCORE
+                 ((0x79, 0x7A, 0x7B, 0x7C, 0x8C), 'box', 1, 1, 'EQUIPO', 0x7542e871)]}  # EQUIPMENT
+# (tiles, font, first column, columns between letters, text, CRC-32 of the English tiles)
+LABEL_FONTS = {
+    'hud3': {'H': '#.#/#.#/#.#/###/#.#/#.#', 'O': '.#./#.#/#.#/#.#/#.#/.#.',
+             'R': '##./#.#/#.#/##./#.#/#.#', 'A': '.#./#.#/#.#/###/#.#/#.#',
+             'V': '#.#/#.#/#.#/#.#/#.#/.#.', 'I': '#/#/#/#/#/#', 'D': '##./#.#/#.#/#.#/#.#/##.'},
+    'hud4': {'P': '###./#..#/#..#/###./#.../#...', 'U': '#..#/#..#/#..#/#..#/#..#/.##.',
+             'N': '#..#/##.#/#.##/#..#/#..#/#..#', 'T': '###/.#./.#./.#./.#./.#.',
+             'O': '.##./#..#/#..#/#..#/#..#/.##.', 'S': '.##./#..#/.#../..#./#..#/.##.',
+             'C': '.###/#.../#.../#.../#.../.###', 'R': '###./#..#/#..#/###./#..#/#..#',
+             'E': '####/#.../#.../###./#.../####'},
+    'box': {'E': '###/#../###/#../###', 'Q': '.##../#..#./#.##./#..#./.##.#',
+            'U': '#..#/#..#/#..#/#..#/.##.', 'I': '#/#/#/#/#', 'P': '###./#..#/#..#/###./#...',
+            'M': '#...#/##.##/#.#.#/#...#/#...#', 'N': '#..#/##.#/####/#.##/#..#',
+            'T': '###/.#./.#./.#./.#.', 'O': '.#./#.#/#.#/#.#/.#.'}}
+LABEL_KERN = {'Q': -1}                   # the box Q's tail sits in the gap before the next letter
+# self-checks: our fonts redraw these labels exactly (SCORE, EQUIPMENT; the Spanish patch's VIDA)
+LABEL_CHECKS = [('hud4', 2, 2, 'SCORE', 4, 0x00b9850b), ('box', 1, 1, 'EQUIPMENT', 5, 0x7542e871),
+                ('hud3', 2, 1, 'VIDA', 2, 0xdf796846)]
+
+
+def label_tiles(text, font, x0, gap, n):
+    """n 2bpp tiles with text drawn in one of LABEL_FONTS."""
+    glyphs = LABEL_FONTS[font]
+    box = font == 'box'
+    m = [[False] * (8 * n) for _ in range(8)]
+    x = x0
+    for ch in text:
+        rows = glyphs[ch].split('/')
+        for y, r in enumerate(rows):
+            for k, c in enumerate(r):
+                if c == '#':
+                    m[y + box][x + k] = True
+        x += len(rows[0]) + gap + LABEL_KERN.get(ch, 0) * box
+    assert x - gap <= 8 * n - (not box), f'label {text}: too wide'
+    out = bytearray()
+    for t in range(n):
+        for y in range(8):
+            lo = hi = 0
+            for k in range(8):
+                xx = 8 * t + k
+                if m[y][xx]:
+                    c = 2
+                elif box:
+                    c = 3
+                else:
+                    c = 3 if any(m[y - dy][xx - dx] for dx, dy in ((1, 0), (0, 1), (1, 1)) if y >= dy and xx >= dx) else 0
+                lo |= (c & 1) << (7 - k); hi |= (c >> 1) << (7 - k)
+            out += bytes([lo, hi])
+    return bytes(out)
+
+
+def label_check():
+    import zlib
+    for font, x0, gap, text, n, crc in LABEL_CHECKS:
+        assert zlib.crc32(label_tiles(text, font, x0, gap, n)) == crc, f'label font: {text}'
+
+
+def label_sheet(t):
+    """(sheets, offset) of BG3 tile t in the menu sheets."""
+    base, sheets = next((b, s) for b, s in reversed(LABEL_SHEETS) if t >= b)
+    return sheets, (t - base) * 0x10
+
+
+def label_edit(lang, i, raw, data):
+    """raw: sheet i's bytes; data: {sheet: decompressed bytes} of the week. Draws the language's
+    LABELS into raw, after checking the English tiles in every sheet that holds them."""
+    import zlib
+    raw = bytearray(raw)
+    for tiles, font, x0, gap, text, crc in LABELS.get(lang, []):
+        new = label_tiles(text, font, x0, gap, len(tiles))
+        places = [label_sheet(t) for t in tiles]
+        if not any(i in ss for ss, _ in places):
+            continue
+        for j in range(2):                       # $71/$72 and their alternatives $DD/$DE
+            old = b''.join(data[ss[min(j, len(ss) - 1)]][o:o + 0x10] for ss, o in places)
+            assert zlib.crc32(old) == crc, f'{lang}: label {text}: the English tiles differ'
+        for k, (ss, o) in enumerate(places):
+            if i in ss:
+                raw[o:o + 0x10] = new[k * 0x10:k * 0x10 + 0x10]
+    return bytes(raw)
+
+
 PATCH_MENUS = ('fr', 'de', 'ja')          # languages whose patch changes the pause menu, dungeon map and HUD
 BROADCAST_TILES = 0xA080D9          # JML $808971 (each week's $A0): German uploads its tiles before it
 HUD_MOVE = 0x8AE633                 # LDY #$C780 : MVN $7E,$8A (the HUD's tilemap from $8A:ED6F)
@@ -835,6 +927,8 @@ class Install:
         that part (bank, high or low byte) of the language's copy instead."""
         streams = {}
         per = defaultdict(dict)                      # (lang index, week) -> {sheet: address}
+        if LABELS:
+            label_check()
         for li, lang in enumerate(self.langs):
             if lang == 'en':
                 continue
@@ -842,10 +936,14 @@ class Install:
                 O = self.orig[w]
                 r = patched(O, self.P[lang][w])
                 en = {i: (p, n) for i, a, p, n in G.sheets(O.rom) if p is not None}
+                lsheets = {s for _, ss in LABEL_SHEETS for s in ss} if lang in LABELS else set()
+                raw = {i: G.decompress(r, p) for i, a, p, n in G.sheets(r) if i in lsheets}
                 for i, a, p, n in G.sheets(r):
                     if p is None:
                         continue
                     d, e = G.sheet_data(r, i, p, n), G.sheet_data(O.rom, i, *en[i])
+                    if i in lsheets:                 # our labels (LABELS)
+                        d = G.store(label_edit(lang, i, raw[i], raw))
                     self.covered[(lang, w)] |= set(range(p, p + len(d))) | set(range(en[i][0], en[i][0] + len(e)))
                     if d == e:
                         continue

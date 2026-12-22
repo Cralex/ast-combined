@@ -1658,8 +1658,15 @@ French work built:
   D: the menu font's D goes into its first blank tile (`$47`).
 - Pause menu: the item names and the action words (ALZA, LEE, HABLA, TIRA, CORRE, NADA) in the
   `$8A` tables (`lang.MENU_ITEMS`, `lang.MENU_ACTIONS`, built by `lang.menu_text`), in a twin of
-  each `$8A` copy (windows `$37` and `$33` today), chosen by the same data-bank gates as French. The labels drawn as word tiles (TIME, SCORE, EQUIPMENT) are still
-  English.
+  each `$8A` copy (windows `$37` and `$33` today), chosen by the same data-bank gates as French.
+- Pause menu and HUD labels (2026-12-22): HORA (for TIME: TIEMPO does not fit its two tiles),
+  PUNTOS and EQUIPO, drawn into Spanish copies of the menu sheets (`$71`/`$DD`, `$72`/`$DE`,
+  `$DC`: the BG3 tiles `$00-$17F`) by `lang.LABELS`, in two small fonts that redraw the
+  originals' SCORE, EQUIPMENT and VIDA exactly (checked at build time, as is each English
+  word's CRC in every week and sheet). The copies are stored as short literal runs: the
+  decompressor's long-header path (`$8E:9829`) is hooked by our base and breaks on long ones.
+  DO, over the action box, stays English. Checks: weeks 1 and 4, HUD and pause menu show the
+  new words; English BG3 tiles and tilemaps in the pause menu byte-identical to before.
 - Broadcast subtitles: all 406 cards translated (`tools/subs_es.txt`, keyed by the English
   card's text, speaker portraits kept where they were). The build decodes each week's English
   pictures, encodes the Spanish ones with the same tiles, and the subtitle gates take a Spanish

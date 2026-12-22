@@ -54,6 +54,44 @@ def sheet_data(rom, i, p, n):
     return bytes(rom[p:p + 0x600]) if i in RAW else bytes(rom[p:p + n])
 
 
+def decompress(data, p=0):
+    """The bytes the stream at data[p] decompresses to (no bank crossing: a stream read from a
+    ROM image must not cross one)."""
+    out = bytearray()
+    while True:
+        h = data[p]; p += 1
+        if h == 0xFF:
+            return bytes(out)
+        if h & 0xE0 == 0xE0:
+            cmd = (h >> 2) & 7
+            n = ((h & 3) << 8 | data[p]) + 1; p += 1
+        else:
+            cmd = h >> 5
+            n = (h & 0x1F) + 1
+        if cmd == 0:
+            out += data[p:p + n]; p += n
+        elif cmd == 1:
+            out += bytes([data[p]]) * n; p += 1
+        elif cmd == 2:
+            out += bytes(data[p + (k & 1)] for k in range(n)); p += 2
+        elif cmd == 3:
+            out += bytes((data[p] + k) & 0xFF for k in range(n)); p += 1
+        else:
+            o = data[p] | data[p + 1] << 8; p += 2
+            for k in range(n):
+                out.append(out[o + k])
+
+
+def store(data):
+    """A stream of short literal copies (command 0, up to $20 bytes each) that decompresses to
+    data. No long headers: the decompressor's long-header path at $8E:9829 is hooked."""
+    out = bytearray()
+    for k in range(0, len(data), 0x20):
+        part = data[k:k + 0x20]
+        out += bytes([len(part) - 1]) + part
+    return bytes(out + b'\xff')
+
+
 def move_week4(out, W4, store, cpu, freed):
     """Move week 4's compressed sheets that have any byte in the banks of freed (LoROM bank ->
     first free offset) to free space (store.alloc / cpu), so other weeks' banks can use that
