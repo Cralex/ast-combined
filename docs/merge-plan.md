@@ -1796,7 +1796,8 @@ wherever our base differs. Disassembled side by side (week 4, and week 1 where i
 - **File screens:** the menu font's tiles `$33-$37` are redrawn as Ä, Ö, D, H, J, for JUNGE,
   MÄDCHEN (new-game names, `$A4:8630` and `$A4:8A90`, 7 letters) and LÖSCHE (ERASE,
   `$A4:8950`); START stays. Our font already has D, H and J, so German adds Ä and Ö (and Ü if a
-  tilemap uses it) in the free tiles (27 left after Spanish's D) and draws these words through
+  tilemap uses it) in the menu font's 29 free tiles (`$3D-$42`, `$47-$5D`; Spanish's D went into the continue
+  screen's font, not this one) and draws these words through
   `lang.MENU_WORDS` and the mascot-name gate. The footer (`$A4` tilemap) and RESULTS (`$A6`)
   through `TILEMAP_COPIES`, with the letters mapped from the patch's tiles to ours.
 - **Subtitles:** the patch re-times them. It rewrites the schedule (`$B8:8530-86BD`, about 200
