@@ -316,9 +316,11 @@ MENU_ACTIONS = {'es': {0: 'ALZA~', 1: 'ALZA~', 2: 'ALZA~', 3: 'ALZA~', 4: ' LEE 
 # 'box' letters (colour 2) on colour 3, rows 1-5 (EQUIPMENT, OBJE). Spanish: TIEMPO does not fit
 # TIME's two tiles.
 LABEL_SHEETS = ((0x00, (0x71, 0xDD)), (0x80, (0x72, 0xDE)), (0x100, (0xDC,)))
+DO_CRC = 0xe5ca6ebd
 LABELS = {'es': [((0x121, 0x122), 'hud3', 0, 1, 'HORA', 0x1ee347fa),                 # TIME
                  ((0x144, 0x145, 0x146, 0x147), 'hud4', 2, 1, 'PUNTOS', 0x00b9850b),  # SCORE
-                 ((0x79, 0x7A, 0x7B, 0x7C, 0x8C), 'box', 1, 1, 'EQUIPO', 0x7542e871)]}  # EQUIPMENT
+                 ((0x79, 0x7A, 0x7B, 0x7C, 0x8C), 'box', 1, 1, 'EQUIPO', 0x7542e871),  # EQUIPMENT
+                 ((0x82, 0x83), 'box4', 1, 1, 'HAZ', DO_CRC)]}                       # DO
 # (tiles, font, first column, columns between letters, text, CRC-32 of the English tiles)
 LABEL_FONTS = {
     'hud3': {'H': '#.#/#.#/#.#/###/#.#/#.#', 'O': '.#./#.#/#.#/#.#/#.#/.#.',
@@ -332,17 +334,20 @@ LABEL_FONTS = {
     'box': {'E': '###/#../###/#../###', 'Q': '.##../#..#./#.##./#..#./.##.#',
             'U': '#..#/#..#/#..#/#..#/.##.', 'I': '#/#/#/#/#', 'P': '###./#..#/#..#/###./#...',
             'M': '#...#/##.##/#.#.#/#...#/#...#', 'N': '#..#/##.#/####/#.##/#..#',
-            'T': '###/.#./.#./.#./.#.', 'O': '.#./#.#/#.#/#.#/.#.'}}
+            'T': '###/.#./.#./.#./.#.', 'O': '.#./#.#/#.#/#.#/.#.'},
+    'box4': {'D': '###./#..#/#..#/#..#/###.', 'O': '.##./#..#/#..#/#..#/.##.',     # DO's letters
+             'H': '#..#/#..#/####/#..#/#..#', 'A': '.##./#..#/####/#..#/#..#',
+             'Z': '####/...#/.##./#.../####'}}
 LABEL_KERN = {'Q': -1}                   # the box Q's tail sits in the gap before the next letter
-# self-checks: our fonts redraw these labels exactly (SCORE, EQUIPMENT; the Spanish patch's VIDA)
+# self-checks: our fonts redraw these labels exactly (SCORE, EQUIPMENT, DO; the Spanish patch's VIDA)
 LABEL_CHECKS = [('hud4', 2, 2, 'SCORE', 4, 0x00b9850b), ('box', 1, 1, 'EQUIPMENT', 5, 0x7542e871),
-                ('hud3', 2, 1, 'VIDA', 2, 0xdf796846)]
+                ('hud3', 2, 1, 'VIDA', 2, 0xdf796846), ('box4', 3, 2, 'DO', 2, DO_CRC)]
 
 
 def label_tiles(text, font, x0, gap, n):
     """n 2bpp tiles with text drawn in one of LABEL_FONTS."""
     glyphs = LABEL_FONTS[font]
-    box = font == 'box'
+    box = font.startswith('box')
     m = [[False] * (8 * n) for _ in range(8)]
     x = x0
     for ch in text:
@@ -576,6 +581,16 @@ ITEMFIX_TEXT = {
 }
 ITEMFIX_WEEKS = {4: (42, 51, 190, 324, 325, 326, 343), 3: (190,)}
 # the characters of Spanish, French and German beyond A-Z, a-z and the space; digits from $34
+# the witch's line before the results (weeks 1-3, message 235): our English edit
+# (build_merged.WITCH_LINE, "There's still a long way to go. / Come back soon! Heeheehee.") in each
+# language, in place of the translations' "don't forget to tune in to our next broadcast"
+WITCH_MSG, WITCH_WEEKS = 235, (1, 2, 3)
+WITCH_TEXT = {
+    'es': ('Aun hay un largo camino que', 'Aun hay un largo camino que/recorrer. ¡Vuelve pronto!/Hehehe.'),
+    'fr': ('Il reste encore beaucoup de', 'Il reste encore beaucoup de/chemin à parcourir./Reviens vite! Hihihi!'),
+    'de': ('Du hast noch einen langen', 'Du hast noch einen langen/Weg vor dir. Komm bald/wieder! Hehehe.'),
+    'ja': ('まだまだ先は長いぞよ', 'まだまだ先は長いぞよ/またすぐに　来るのじゃぞえ/ヒッヒッヒ'),
+}
 TEXT_CHARS = {'.': 0x41, ',': 0x42, '!': 0x3E, '?': 0x3F, "'": 0x4D, '-': 0x40}
 TEXT_ACCENTS = {'es': {'á': 0x4D, 'é': 0x5C, 'í': 0x5D, 'ó': 0x5E, 'ú': 0x5F, 'ñ': 0x59, '¿': 0x5A, '¡': 0x5B},
                 'fr': {'é': 0x5B, 'è': 0x5A, 'ê': 0x5C, 'à': 0x5D, 'â': 0x5F, 'ô': 0x59, 'û': 0x45, 'î': 0x46},
@@ -844,6 +859,11 @@ class Install:
                 else:
                     tr = messages(r, len(en), self.orig[w].rom)
                 assert len(tr) == len(en), f'{lang} week {w}: {len(tr)} messages, not {len(en)}'
+                if w in WITCH_WEEKS:                          # the witch's line, as our English
+                    wt = None if lang == 'ja' else r[D.lorom_pc(FONT_WIDTH_TABLE):D.lorom_pc(FONT_WIDTH_TABLE) + 0x100]
+                    first, line = WITCH_TEXT[lang]
+                    assert tr[WITCH_MSG].startswith(encode_text(lang, first)[:-1]), f'{lang} week {w}: message {WITCH_MSG}'
+                    tr = list(tr); tr[WITCH_MSG] = encode_text(lang, line, wt)
                 ptrs = b''
                 for body in tr:
                     if body not in bodies:

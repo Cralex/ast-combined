@@ -692,7 +692,8 @@ windows for the Master Quest rooms and other additions.
   `$0A:DEDA` in weeks 1-2, `$0A:DED8` in weeks 3-4) and in three dialogue lines (the bird). One line in every
   week's text says "flute": "It seems that playing the flute puts them in a trance. Let's
   play softly for them." (week 1-3 file `0x1E5B23`). Who says it is not yet known; it may be
-  a line left over from the original game, unused in AST. Decide with the translation work.
+  a line left over from the original game, unused in AST. Decided with the user (2026-12-22):
+  left as it is, in English and the translations.
 
 ## 5m. Play test findings checked against the originals (2026-12-14)
 
@@ -1665,8 +1666,10 @@ French work built:
   originals' SCORE, EQUIPMENT and VIDA exactly (checked at build time, as is each English
   word's CRC in every week and sheet). The copies are stored as short literal runs: the
   decompressor's long-header path (`$8E:9829`) is hooked by our base and breaks on long ones.
-  DO, over the action box, stays English. Checks: weeks 1 and 4, HUD and pause menu show the
-  new words; English BG3 tiles and tilemaps in the pause menu byte-identical to before.
+  DO, over the action box (tiles `$82-$83`), became HAZ (2026-12-22, "do!") in a third font
+  of 4-pixel box letters that redraws DO exactly. Checks: weeks 1 and 4, HUD and pause menu
+  show the new words; English BG3 tiles and tilemaps in the pause menu byte-identical to
+  before; English still shows DO.
 - Broadcast subtitles: all 406 cards translated (`tools/subs_es.txt`, keyed by the English
   card's text, speaker portraits kept where they were). The build decodes each week's English
   pictures, encodes the Spanish ones with the same tiles, and the subtitle gates take a Spanish
@@ -1905,8 +1908,17 @@ already had (the sword hint in 325) are kept as they wrote them.
   later pages and the shovel's choice in French), week 3's 190 in each, English unchanged
   (Item Fix's own text), and French with Item Fix off still the translation's.
 
-**Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
-languages keep their own translation of the original line.
+**The witch's line** (2026-12-22). At the end of weeks 1-3 (message 235) the translations
+said the original "Still a long way to go. Don't forget to tune in to our next broadcast"
+(Japanese: まだまだ先は長いぞよ / 次回の放送も楽しみにしておれ / 忘れるでないぞえ　ヒッヒッヒ).
+They now say what our English edit says (`lang.WITCH_TEXT`, swapped into each language's
+pointer tables for weeks 1-3, after checking each translation's first line): "Aun hay un largo
+camino que recorrer. ¡Vuelve pronto! Hehehe.", "Il reste encore beaucoup de chemin à
+parcourir. Reviens vite! Hihihi!", "Du hast noch einen langen Weg vor dir. Komm bald wieder!
+Hehehe." and まだまだ先は長いぞよ / またすぐに　来るのじゃぞえ / ヒッヒッヒ. Checked in week 1 in
+each language; English unchanged. Week 4's message 235 is the original line, left alone in every
+language (no broadcast follows week 4, so it is very likely unused; the Spanish patch's copy
+there runs past the box's edge).
 
 ## 5. Next steps
 
