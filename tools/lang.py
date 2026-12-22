@@ -25,7 +25,7 @@ from collections import defaultdict
 
 import dis65816 as D
 import gfxsheets as G
-from weekswitch import Asm, BCC, BCS, BEQ, BNE, BRA, JMP
+from weekswitch import Asm, BCC, BCS, BEQ, BNE, BPL, BRA, JMP
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = {
@@ -209,11 +209,11 @@ DROPPED_KINDS = {'end screen'}      # end-of-week pictures: English (later a bui
 # $82:E0A5 on the way out (a flag at $7F5006), a blank tile goes to VRAM $47E0 when it opens,
 # and something is drawn 4 pixels further while it blinks. Routines in $86. Week 4's addresses.
 MAP_CODE = [(0x8A8023, 4), (0x8A80D0, 6), (0x8A813A, 2), (0x8A8157, 4), (0x8A8231, 3)]
-# Not handled yet (French; later, decided 2026-12-21): the file screens ($A4-$A6: $A6 reads the
-# save at $70:201C), the intro credits ($A8: a build option), $B1:F568 (1 byte, not identified).
+# Not handled (French; decided 2026-12-21: a build option with the slideshows): the intro ($A8),
+# with the screen at $A8:855C whose tiles are $A5:E000 (the patch's small "SEMAINE" letters at
+# $A5:FB45 and $FD65) and tilemap $B1:F000 ($B1:F568).
 DEFERRED = {
-    'fr': [(0xA48000, 0x8000),
-           (0xA58000, 0x8000), (0xA68000, 0x8000), (0xA88000, 0x8000), (0xB18000, 0x8000)],
+    'fr': [(0xA58000, 0x8000), (0xA88000, 0x8000), (0xB18000, 0x8000)],
 }
 # French pause menu, dungeon map and HUD (bank $8A; weeks 3-4 share week 4's copy, weeks 1-2
 # week 1's, where the bank is 2 bytes further on from $A0xx).
@@ -221,8 +221,43 @@ MENU_SHIFT = {4: 0, 3: 0, 2: 2, 1: 2}
 # straight-line tile writes (LDA #tile : STA ...) the patch changes: (start, end) in week 4
 MENU_CODE = [(0x8ABFBE, 0x8ABFCA), (0x8AC1AA, 0x8AC1D7), (0x8AC1E6, 0x8AC1F2), (0x8AC291, 0x8AC29D),
              (0x8ACD6C, 0x8ACD80), (0x8AD13B, 0x8AD14F), (0x8AD612, 0x8AD684)]
+# The pause menu's item names (32-byte entries from $8A:DE48: two rows of 8 tilemap words) and
+# action words (20-byte entries from $8A:E4E0: two rows of 5; the second row shown), week 4's
+# addresses. Our Spanish wording, from the Spanish patch's item help texts (week 1's $A3) where
+# they name the item; '~' keeps a cell (the glove's level icon after ALZA).
+ITEM_TABLE8A, ACTION_TABLE8A = 0x8ADE48, 0x8AE4E0
+MENU_ITEMS = {'es': {
+    0: ('        ', '  ARCO  '), 2: ('        ', ' BOMBAS '), 3: ('        ', '  RED   '),
+    5: ('        ', 'LINTERNA'), 6: ('MARTILLO', '  MAGICO'), 7: ('        ', ' HONGO  '),
+    8: ('        ', ' GANCHO '), 10: ('CAPA    ', '  MAGICA'), 11: ('BASTON  ', ' SOMARIA'),
+    12: ('VARA DE ', '   FUEGO'), 13: ('VARA DE ', '   HIELO'), 15: ('        ', 'BOTELLA '),
+    16: ('POCION  ', ' DE VIDA'), 17: ('POCION  ', '  MAGICA'), 18: ('        ', ' ELIXIR '),
+    19: ('        ', '  HADA  '), 20: ('        ', ' ABEJA  '), 21: ('ABEJA   ', '  DORADA'),
+    22: ('POCION  ', '  DORADA'), 23: ('POLVO   ', '  MAGICO'), 24: ('        ', '  PALA  '),
+    28: ('ARCO Y  ', ' FLECHAS'), 29: ('        ', '   ARCO '), 30: ('FLECHAS ', 'DE PLATA')}}
+MENU_ACTIONS = {'es': {0: 'ALZA~', 1: 'ALZA~', 2: 'ALZA~', 3: 'ALZA~', 4: ' LEE ', 5: 'HABLA',
+                       7: 'TIRA ', 8: 'CORRE', 9: ' NADA'}}
 HUD_MOVE = 0x8AE633                 # LDY #$C780 : MVN $7E,$8A (the HUD's tilemap from $8A:ED6F)
 TILES = 0x8E93A2                    # LDA #$7000 : STA $2116 (16-bit A), before the RAW sheets go up
+# The file screens. $A4 (one copy): the menu's tilemap, copied to $7F0000 by the loop at $A4:8500
+# (REP #$30 : LDX #$0800 : LDA $A4A000,X : STA $7F0000,X : DEX : DEX : CPX #0 : BNE, 20 bytes); the
+# continue screen's two in $A6 (RESULTS 1 at $A6:8500, RESULTS 2 at $A6:87BE), alike.
+TILEMAP_COPIES = [(0xA48500, 0xA4A000), (0xA68500, 0xA6A000), (0xA687BE, 0xA6C000)]
+FOOTER_ROWS = (23, 24)              # "YOUR PROGRESS IS AUTOSAVED" in the $A4 tilemap
+# The file menu's words, drawn in code (8 x LDA #tile : STA $7F:cell): START at $A4:8920, ERASE at
+# $A4:8950 (on our row 19, tools/optionspage.py); and the new-game names (tools/mascots.py), in
+# optionspage.name_tiles' notation (',' a cedilla under the letter before). The patch's own
+# drawing and its tiles (J and Q; our font has both) are not used.
+MENU_DRAWS = [0xA48920, 0xA48950]
+MENU_WORDS = {'fr': (['JOUER', 'EFFACER'], {0: 'GARC,ON', 1: 'FILLE'}),
+              'es': (['JUGAR', 'BORRAR'], {0: 'CHICO', 1: 'CHICA'})}
+# Text written into the tilemaps (TILEMAP_COPIES' index: [(row, column, text)]) for a language
+# whose patch leaves them in English (our wording: docs/merge-plan.md 5af).
+TILEMAP_TEXT = {
+    'es': {0: [(23, 3, '  - GUARDADO AUTOMATICO - ')],
+           1: [(4, 11, 'RESULTADOS')] + [(16 + 2 * i, 4, f'   SEMANA {i + 1}:') for i in range(4)],
+           2: [(7, 11, 'RESULTADOS'), (10, 4, ' PUNTUACION:')]},
+}
 SUB_SCHEDULE, SUB_ENTRIES = 0xB88500, 0x38 * 4   # the subtitle schedule (tools/timeless.py), a word per quarter minute
 SUB_PICS, SUB_BLANK2 = 0xB89000, 0xE000         # pictures ($80 bytes each; $9000 blank) / the other blank
 SUB_BLOCK, SUB_BLOCK_SIZE = 0xB88200, 0x150     # tiles uploaded to VRAM $70F0 ($B8:811D)
@@ -230,6 +265,76 @@ SUB_DMA_PIC = 0xB880C0           # STA $4302 : LDA #$0080 : STA $4305 : LDA $850
 SUB_DMA_HEAD = bytes.fromhex('8d0243a980008d0543bd0085')
 SUB_DMA_BLOCK = 0xB88134         # LDA #$B8 : STA $4304 (8-bit A), the tile block's DMA
 GLYPH_FIX = 0x979015                # LDA $7E83A3 : CMP #$45 : BEQ $901E : RTL (after a decompression)
+
+
+# subtitle cards: tilemap cells (attribute $24) of letters 0-25, punctuation and speaker portraits
+SUB_PUNCT = {' ': 0x1F, '.': 0x1A, ',': 0x1B, "'": 0x1C, '!': 0x1E, '?': 0x12A, '-': 0x3F}
+SUB_SPEAKERS = {'A': (0x23, 0x24, 0x25, 0x2F), 'F': (0x26, 0x27, 0x28), 'Z': (0x20, 0x21, 0x22),
+                'S': (0x2D, 0x21, 0x31, 0x2E), 'O': (0x30, 0x31, 0x32, 0x28)}
+SUBS_ES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'subs_es.txt')
+
+
+def sub_decode(pic):
+    """A card's text as subs_es.txt writes it: 'row 1 / row 2', speakers as <A> etc. None for a
+    card not drawn in the letters (the empty one at $9000)."""
+    chars = {v: k for k, v in SUB_PUNCT.items()}
+    rows = []
+    for y in range(2):
+        cells = [int.from_bytes(pic[64 * y + 2 * x:64 * y + 2 * x + 2], 'little') for x in range(32)]
+        if any(c & 0xFC00 != 0x2400 for c in cells):
+            return None
+        t = [c & 0x3FF for c in cells]
+        row, x = '', 0
+        while x < 32:
+            sp = next((k for k, v in SUB_SPEAKERS.items() if tuple(t[x:x + len(v)]) == v), None)
+            if sp:
+                row, x = row + f'<{sp}>', x + len(SUB_SPEAKERS[sp])
+                continue
+            row += chr(65 + t[x]) if t[x] < 26 else chars[t[x]]
+            x += 1
+        rows.append(row.rstrip())
+    return ' / '.join(rows).rstrip()            # an empty row 2 leaves 'row 1 /'
+
+
+def sub_encode(text):
+    """The $80-byte picture of a card written as sub_decode writes it."""
+    out = b''
+    for row in (r.strip() for r in text.split('/')):
+        cells, i = [], 0
+        while i < len(row):
+            if row[i] == '<':
+                cells += SUB_SPEAKERS[row[i + 1]]
+                i += 3
+                continue
+            cells.append(ord(row[i]) - 65 if 'A' <= row[i] <= 'Z' else SUB_PUNCT[row[i]])
+            i += 1
+        assert len(cells) <= 32, f'subtitle row too long: {row!r}'
+        out += b''.join((0x2400 | c).to_bytes(2, 'little') for c in cells + [SUB_PUNCT[' ']] * (32 - len(cells)))
+    return out
+
+
+def sub_card(cards, pic):
+    """A card's picture in the table's language (blank cards stay)."""
+    en = sub_decode(pic)
+    if en is None or en.replace('/', '').strip() == '':
+        return bytes(pic)
+    assert en in cards, f'subtitles: no translation for {en!r}'
+    return sub_encode(cards[en])
+
+
+def sub_cards(path=SUBS_ES):
+    """English card -> Spanish card, from subs_es.txt."""
+    cards, en = {}, None
+    for line in open(path, encoding='ascii'):
+        line = line.rstrip('\n')
+        if line.startswith('en '):
+            en = line[3:].rstrip()
+        elif line.startswith('es '):
+            assert en is not None and en not in cards, f'subs_es.txt: {line}'
+            cards[en] = line[3:].rstrip()
+            sub_encode(cards[en])                  # it fits
+            en = None
+    return cards
 
 
 def patched(W, P):
@@ -280,8 +385,8 @@ def item_names(rom):
 
 
 class Install:
-    def __init__(self, out, weeks, patches, langs, alloc, read_lang):
-        self.out, self.alloc, self.read = out, alloc, read_lang
+    def __init__(self, out, weeks, patches, langs, alloc, read_lang, change=None):
+        self.out, self.alloc, self.read, self.change = out, alloc, read_lang, change
         self.W = {W.week: W for W in weeks}
         self.langs = langs                          # codes in OPTIONS order, English first
         self.P = patches
@@ -589,14 +694,35 @@ class Install:
         assert q == end, f'${cpu:06X}: instructions end at +{q}, not +{end}'
         return ins
 
+    def menu_text(self, lang, w0):
+        """{offset in $8A: byte} of our pause menu wording for a language whose patch leaves it
+        in English (MENU_ITEMS, MENU_ACTIONS), at week w0's addresses."""
+        out = {}
+        sh = MENU_SHIFT[w0]
+        def put_row(a, text):
+            for k, ch in enumerate(text):
+                if ch == '~':                        # keep the cell (an icon)
+                    continue
+                v = 0x2400 | (0xF5 if ch == ' ' else ord(ch) - 65)
+                o = a - 0x8A8000 + (sh if a >= 0x8AA000 else 0) + 2 * k
+                out[o], out[o + 1] = v & 0xFF, v >> 8
+        for k, (r1, r2) in MENU_ITEMS.get(lang, {}).items():
+            assert len(r1) == len(r2) == 8, (r1, r2)
+            put_row(ITEM_TABLE8A + 32 * k, r1); put_row(ITEM_TABLE8A + 32 * k + 16, r2)
+        for k, word in MENU_ACTIONS.get(lang, {}).items():
+            assert len(word) == 5
+            put_row(ACTION_TABLE8A + 20 * k + 10, word)
+        return out
+
     def menus(self):
-        """French: the pause menu, dungeon map and HUD (lang.MENU_*): a copy of each $8A copy
-        with the patch's bytes in a spare window, the data bank set to it at every PHB : PHK :
-        PLB of $8A, the HUD's MVN from it, gates over the changed tile writes, and the patch's
-        extra tiles uploaded before the RAW sheets."""
-        if 'fr' not in self.langs:
+        """The pause menu, dungeon map and HUD. Per language that changes them (French: the
+        patch, lang.MENU_*; Spanish: our wording, menu_text): a copy of each $8A copy with the
+        language's bytes in a spare window, the data bank set to it at every PHB : PHK : PLB of
+        $8A. French also: the HUD's MVN from it, gates over the changed tile writes, and the
+        patch's extra tiles uploaded before the RAW sheets."""
+        langs = [l for l in self.langs if l == 'fr' or l in MENU_ITEMS]
+        if not langs:
             return
-        li = self.langs.index('fr')
         spare = [w for w in range(0x3F, 0, -1)
                  if self.out[0x400000 + w * 0x10000 + 0x8000:0x400000 + w * 0x10000 + 0x10000] == b'\xdb' * 0x8000]
         b8a = D.lorom_pc(0x8A8000)
@@ -608,19 +734,28 @@ class Install:
         for o, ws in copies.items():
             w0 = ws[0]
             O = self.orig[w0]
-            fr = patched(O, self.P['fr'][w0])
-            for w in ws[1:]:                         # the weeks sharing a copy: the same French bytes
-                f2 = patched(self.orig[w], self.P['fr'][w])
-                d = [i for i in range(0x8000) if (fr[b8a + i] != O.rom[b8a + i]) != (f2[b8a + i] != self.orig[w].rom[b8a + i])
-                     or (fr[b8a + i] != O.rom[b8a + i] and fr[b8a + i] != f2[b8a + i])]
-                assert not d, f'fr: weeks {w0} and {w} change $8A differently at ${0x8A8000 + d[0]:06X}'
-            win = spare.pop(0)
-            wo = 0x400000 + win * 0x10000 + 0x8000
-            copy = bytearray(self.out[o:o + 0x8000])
-            for i in range(0x8000):
-                if fr[b8a + i] != O.rom[b8a + i]:
-                    copy[i] = fr[b8a + i]
-            self.out[wo:wo + 0x8000] = copy
+            wins, new = {}, {}                       # lang index -> window, {offset: byte}
+            for lang in langs:
+                li = self.langs.index(lang)
+                if lang == 'fr':
+                    fr = patched(O, self.P['fr'][w0])
+                    for w in ws[1:]:                 # the weeks sharing a copy: the same French bytes
+                        f2 = patched(self.orig[w], self.P['fr'][w])
+                        d = [i for i in range(0x8000) if (fr[b8a + i] != O.rom[b8a + i]) != (f2[b8a + i] != self.orig[w].rom[b8a + i])
+                             or (fr[b8a + i] != O.rom[b8a + i] and fr[b8a + i] != f2[b8a + i])]
+                        assert not d, f'fr: weeks {w0} and {w} change $8A differently at ${0x8A8000 + d[0]:06X}'
+                    new[li] = {i: fr[b8a + i] for i in range(0x8000) if fr[b8a + i] != O.rom[b8a + i]}
+                else:
+                    new[li] = self.menu_text(lang, w0)
+                win = wins[li] = spare.pop(0)
+                wo = 0x400000 + win * 0x10000 + 0x8000
+                copy = bytearray(self.out[o:o + 0x8000])
+                for i, v in new[li].items():
+                    copy[i] = v
+                self.out[wo:wo + 0x8000] = copy
+                self.report.append(f'{lang}: $8A for weeks {",".join(map(str, ws))} in window ${win:02X}')
+            li = self.langs.index('fr') if 'fr' in langs else None
+            win = wins.get(li)
             bank = self.cpu_of(o) >> 16
             sh = MENU_SHIFT[w0]
             cdl = bytearray(O.cdl[b8a:b8a + 0x8000])
@@ -654,8 +789,11 @@ class Install:
                         if not self.spans_emit(a, tail):
                             a.long(0x5C, back)
                     return f
-                self.gate(o + start, old, not cdl[start] & 0x20, {li: variant(win)}, variant(bank), kind='jml')
+                self.gate(o + start, old, not cdl[start] & 0x20, {l: variant(wn) for l, wn in wins.items()}, variant(bank),
+                          kind='jml')
                 sites += 1
+            if li is None:
+                continue
             # the HUD's tilemap
             at = D.lorom_pc(HUD_MOVE) + sh - b8a
             old = bytes(self.out[o + at:o + at + 6])
@@ -676,9 +814,12 @@ class Install:
                 self.gate(o + at, old, True,
                           {li: (lambda a, new=new, back=back: (a(new), a.long(0x5C, back)))},
                           lambda a, old=old, back=back: (a(old), a.long(0x5C, back)), kind='jml')
-            self.report.append(f'fr: $8A for weeks {",".join(map(str, ws))} in window ${win:02X}')
             for w in ws:
                 self.covered[('fr', w)] |= set(range(b8a, b8a + 0x8000)) - {D.lorom_pc(a) + MENU_SHIFT[w] + k for a, n in MAP_CODE for k in range(n)}
+        if 'fr' not in langs:
+            self.report.append(f'menus: {sites} data bank gates')
+            return
+        li = self.langs.index('fr')
         # the extra tiles: $AF:A000 (DMA of $AF:C000, $1800 bytes, to VRAM $7000), per week alike
         routine = tiles = None
         for w in self.W:
@@ -704,7 +845,7 @@ class Install:
             back = self.cpu_of(o + 6)
             self.gate(o, old, True, {li: (lambda a, back=back: (a.long(0x22, rc), a.long(0x5C, back)))},
                       lambda a, back=back: (a(old), a.long(0x5C, back)), kind='jml')
-        self.report.append(f'fr: menus: {sites} data bank gates, tiles ${c:06X} (upload ${rc:06X})')
+        self.report.append(f'menus: {sites} data bank gates; fr: tiles ${c:06X} (upload ${rc:06X})')
 
     def glyph_fix(self):
         """French: after the decompressor's fix-ups at $97:9000 (our base), the patch's $BD:9000
@@ -734,62 +875,222 @@ class Install:
             self.report.append(f'{lang}: glyph fix-up ${c:06X}')
 
     def subtitles(self):
-        """French broadcast subtitles: the patch redraws the pictures in place ($80 bytes each at
-        $B8:9000 + k x $80, chosen by the schedule at $B8:8500, which it leaves alone) and the
-        $150-byte tile block at $B8:8200. Per week, copies of both go in the slide area, and the
-        two DMAs get gates. The tile block's bank write (LDA #$B8 : STA $4304) points it at the
-        copy. The picture's STA $4302 (A = its address) moves the address by the copy's offset and
-        runs the rest of the DMA's setup with the copy's bank (it can't read $4302 back), when it is
-        among the pictures (not $E000, the blank one in some modes)."""
-        for li, lang in enumerate(self.langs):
-            if lang not in ('fr',):
-                continue
-            base = SUB_PICS & 0xFFFF
-            pics, blocks = {}, {}                  # bytes -> address (weeks with the same share)
-            for w in self.W:
-                O = self.orig[w]
-                r = patched(O, self.P[lang][w])
-                t = D.lorom_pc(SUB_SCHEDULE)
-                vals = {int.from_bytes(r[t + 2 * i:t + 2 * i + 2], 'little') for i in range(SUB_ENTRIES)}
-                assert bytes(r[t:t + 2 * SUB_ENTRIES]) == bytes(O.rom[t:t + 2 * SUB_ENTRIES]), f'{lang} week {w}: schedule'
-                end = max(v for v in vals if v != SUB_BLANK2) + 0x80
-                assert all(v == SUB_BLANK2 or (base <= v < end and not (v - base) & 0x7F) for v in vals)
-                p0, p1 = D.lorom_pc(SUB_PICS), D.lorom_pc(SUB_PICS) + (end - base)
-                b0 = D.lorom_pc(SUB_BLOCK)
+        """Broadcast subtitles. Each card is a picture ($80 bytes: two rows of 32 tilemap cells at
+        $B8:9000 + k x $80) chosen per quarter minute by the schedule at $B8:8500; a $150-byte tile
+        block at $B8:8200 holds the letters and speaker portraits. French: the patch redraws the
+        pictures in place and the tile block (the schedule stays). Spanish: our own wording
+        (SUBS_ES), drawn with the English tile block. Per week, copies of the pictures (and French's
+        block) go in the slide area, and the two DMAs get gates. The tile block's bank write
+        (LDA #$B8 : STA $4304) points it at the copy. The picture's STA $4302 (A = its address)
+        moves the address by the copy's offset and runs the rest of the DMA's setup with the copy's
+        bank (it can't read $4302 back), when it is among the pictures (not $E000, the blank one in
+        some modes)."""
+        base = SUB_PICS & 0xFFFF
+        langs = [l for l in self.langs if l in ('fr', 'es')]
+        if not langs:
+            return
+        cards = sub_cards() if 'es' in langs else {}
+        pics, blocks = {}, {}                      # bytes -> address (weeks with the same share)
+        per = {}                                   # week -> [(lang index, picture copy, end, block copy)]
+        for w in self.W:
+            O = self.orig[w]
+            t = D.lorom_pc(SUB_SCHEDULE)
+            vals = {int.from_bytes(O.rom[t + 2 * i:t + 2 * i + 2], 'little') for i in range(SUB_ENTRIES)}
+            end = max(v for v in vals if v != SUB_BLANK2) + 0x80
+            assert all(v == SUB_BLANK2 or (base <= v < end and not (v - base) & 0x7F) for v in vals)
+            p0, p1 = D.lorom_pc(SUB_PICS), D.lorom_pc(SUB_PICS) + (end - base)
+            b0 = D.lorom_pc(SUB_BLOCK)
+            for lang in langs:
+                li = self.langs.index(lang)
                 ch = {o for o in changes(self.P[lang][w], O) if snes(o) >> 16 == 0xB8}
-                inside = {o for o in ch if p0 <= o < p1 or b0 <= o < b0 + SUB_BLOCK_SIZE}
-                assert ch == inside, f'{lang} week {w}: $B8 changes outside the pictures: ${snes(min(ch - inside)):06X}'
-                self.covered[(lang, w)] |= ch
-                pic, blk = bytes(r[p0:p1]), bytes(r[b0:b0 + SUB_BLOCK_SIZE])
+                if lang == 'fr':
+                    r = patched(O, self.P[lang][w])
+                    assert bytes(r[t:t + 2 * SUB_ENTRIES]) == bytes(O.rom[t:t + 2 * SUB_ENTRIES]), f'{lang} week {w}: schedule'
+                    inside = {o for o in ch if p0 <= o < p1 or b0 <= o < b0 + SUB_BLOCK_SIZE}
+                    assert ch == inside, f'{lang} week {w}: $B8 changes outside the pictures: ${snes(min(ch - inside)):06X}'
+                    self.covered[(lang, w)] |= ch
+                    pic, blk = bytes(r[p0:p1]), bytes(r[b0:b0 + SUB_BLOCK_SIZE])
+                else:
+                    assert not ch, f'{lang} week {w}: the patch changes $B8'
+                    pic = b''.join(sub_card(cards, O.rom[o:o + 0x80]) if base + (o - p0) in vals
+                                   else bytes(O.rom[o:o + 0x80]) for o in range(p0, p1, 0x80))
+                    blk = None
                 if pic not in pics:
                     pics[pic] = self.put(pic)
-                if blk not in blocks:
+                if blk is not None and blk not in blocks:
                     blocks[blk] = self.put(blk)
-                pc, bc = pics[pic], blocks[blk]
-                assert (pc & 0xFFFF) + len(pic) <= 0x10000 and (bc & 0xFFFF) + SUB_BLOCK_SIZE <= 0x10000
-                o = self.W[w].image_offset(D.lorom_pc(SUB_DMA_PIC))
-                bank = self.out[o + 0x2C]                   # the LDA #$B8 at $80EB
-                tail = bytes(self.out[o + 0x0C:o + 0x35])   # $80CC-$80F4: CMP #$9000 ... STA $420B
-                assert bytes(self.out[o:o + 0x0C]) == SUB_DMA_HEAD and tail[0x1F:0x24] == bytes([0xA9, bank, 0x8D, 0x04, 0x43])
-                back = self.cpu_of(o + 0x35)                # $80F5 (PLA ... RTL)
-                tail = tail[:0x1F] + bytes([0x8E, 0x04, 0x43]) + b'\xea\xea' + tail[0x24:]   # STX $4304
-                fr = (lambda a, pc=pc, end=end, bank=bank, tail=tail, back=back: (   # the bank via the stack
-                    a(0xC9, base & 0xFF, base >> 8, (BCC, 'keep'), 0xC9, end & 0xFF, end >> 8, (BCS, 'keep'),
-                      0x18, 0x69, (pc - base) & 0xFF, (pc - base) >> 8 & 0xFF, 0xF4, pc >> 16, pc >> 16, (BRA, 'go'),
-                      'keep:', 0xF4, bank, bank, 'go:'),
-                    a(SUB_DMA_HEAD), a(0xFA), a(tail), a.long(0x5C, back)))
-                orig = lambda a, o=o: (a(SUB_DMA_HEAD[:6]), a.long(0x5C, self.cpu_of(o + 6)))
-                self.gate(o, SUB_DMA_HEAD[:6], True, {li: fr}, orig, kind='jml')
-                o = self.W[w].image_offset(D.lorom_pc(SUB_DMA_BLOCK))
-                assert self.out[o + 1] == bank
+                pc, bc = pics[pic], blocks.get(blk)
+                assert (pc & 0xFFFF) + len(pic) <= 0x10000 and (bc is None or (bc & 0xFFFF) + SUB_BLOCK_SIZE <= 0x10000)
+                per.setdefault(w, []).append((li, pc, end, bc))
+        for w, sets in per.items():
+            o = self.W[w].image_offset(D.lorom_pc(SUB_DMA_PIC))
+            bank = self.out[o + 0x2C]                   # the LDA #$B8 at $80EB
+            tail = bytes(self.out[o + 0x0C:o + 0x35])   # $80CC-$80F4: CMP #$9000 ... STA $420B
+            assert bytes(self.out[o:o + 0x0C]) == SUB_DMA_HEAD and tail[0x1F:0x24] == bytes([0xA9, bank, 0x8D, 0x04, 0x43])
+            back = self.cpu_of(o + 0x35)                # $80F5 (PLA ... RTL)
+            tail = tail[:0x1F] + bytes([0x8E, 0x04, 0x43]) + b'\xea\xea' + tail[0x24:]   # STX $4304
+            copy = (lambda pc, end, bank=bank, tail=tail, back=back: lambda a: (   # the bank via the stack
+                a(0xC9, base & 0xFF, base >> 8, (BCC, 'keep'), 0xC9, end & 0xFF, end >> 8, (BCS, 'keep'),
+                  0x18, 0x69, (pc - base) & 0xFF, (pc - base) >> 8 & 0xFF, 0xF4, pc >> 16, pc >> 16, (BRA, 'go'),
+                  'keep:', 0xF4, bank, bank, 'go:'),
+                a(SUB_DMA_HEAD), a(0xFA), a(tail), a.long(0x5C, back)))
+            orig = lambda a, o=o: (a(SUB_DMA_HEAD[:6]), a.long(0x5C, self.cpu_of(o + 6)))
+            self.gate(o, SUB_DMA_HEAD[:6], True, {li: copy(pc, end) for li, pc, end, _ in sets}, orig, kind='jml')
+            o = self.W[w].image_offset(D.lorom_pc(SUB_DMA_BLOCK))
+            assert self.out[o + 1] == bank
+            own = {li: (lambda a, bc=bc: (a(0xC2, 0x20, 0xA9), a(bc & 0xFF, bc >> 8 & 0xFF),
+                                          a(0x8D, 0x02, 0x43, 0xA9, 0x00, 0x00,     # A's high byte 0, as before
+                                            0xE2, 0x20, 0xA9, bc >> 16, 0x8D, 0x04, 0x43, 0x6B)))
+                   for li, _, _, bc in sets if bc is not None}
+            if own:
                 old = bytes([0xA9, bank, 0x8D, 0x04, 0x43])
                 orig = lambda a, bank=bank: a(0xA9, bank, 0x8D, 0x04, 0x43, 0x6B)
-                fr = (lambda a, bc=bc: (a(0xC2, 0x20, 0xA9), a(bc & 0xFF, bc >> 8 & 0xFF),
-                                        a(0x8D, 0x02, 0x43, 0xA9, 0x00, 0x00,     # A's high byte 0, as before
-                                          0xE2, 0x20, 0xA9, bc >> 16, 0x8D, 0x04, 0x43, 0x6B)))
-                self.gate(o, old, False, {li: fr}, orig)
-            self.report.append(f'{lang}: subtitles: {len(pics)} picture sets ({sum(map(len, pics)) // 1024} KB), '
-                               f'{len(blocks)} tile blocks')
+                self.gate(o, old, False, own, orig)
+        self.report.append(f'subtitles ({", ".join(langs)}): {len(pics)} picture sets '
+                           f'({sum(map(len, pics)) // 1024} KB), {len(blocks)} tile blocks')
+
+    @staticmethod
+    def image_of(cpu):
+        b = cpu >> 16
+        return ((b & 0x7F) << 16 | cpu & 0xFFFF) if b >= 0x80 else (0x400000 + (b << 16) + (cpu & 0xFFFF))
+
+    def files(self):
+        """The file screens: the menu's footer and the continue screen's RESULTS (per-language
+        copies of the $A4 and $A6 tilemaps, chosen at their copy loops), START, ERASE and the new-game
+        names (gates over our menus' drawing), and, when the language changes on the OPTIONS page,
+        the footer redrawn and START and ERASE put in the rows the page gives back when it closes."""
+        import optionspage as OPG
+        import newgame as NG
+        import mascots as MC
+        fnt = {**NG.font(), **{str(i): i + 1 for i in range(10)}}     # digits at $01-$0A
+        maps = {}                                    # (lang index, copy) -> tilemap address
+        # the continue screen's font ($A6:9000): A-Y as the menu's at $18-$29 but for its F ($17);
+        # no D (Spanish needs it): the menu's D goes into a blank tile
+        a6font = {c: v for c, v in fnt.items() if 0x18 <= v <= 0x29 or c.isdigit()}
+        a6font.update({'F': 0x17, ':': 0x2A, '-': 0x2C})
+        if any('D' in text for l in self.langs for k in (1, 2) for _, _, text in TILEMAP_TEXT.get(l, {}).get(k, [])):
+            t6 = self.image_of(0xA69000)
+            d = next(t for t in range(0x47, 0x5E) if not any(self.out[t6 + 32 * t:t6 + 32 * t + 32]))
+            t4 = NG.MENU_BASE + 0x1000 + 32 * fnt['D']
+            self.out[t6 + 32 * d:t6 + 32 * d + 32] = self.out[t4:t4 + 32]
+            a6font['D'] = d
+        fnt.update({':': 0x2A, '-': 0x2C})
+        for k, (loop, src) in enumerate(TILEMAP_COPIES):
+            o = self.image_of(loop)
+            body = bytes.fromhex('c230a20008bf') + (src & 0xFFFFFF).to_bytes(3, 'little') + bytes.fromhex('9f00007fcacae00000d0f1')
+            assert bytes(self.out[o:o + len(body)]) == body, f'lang: tilemap copy ${loop:06X}'
+            so = self.image_of(src)
+            image = bytes(self.out[so:so + 0x802])
+            variants = {}
+            for li, lang in enumerate(self.langs):
+                maps[(li, k)] = src
+                if lang != 'fr' and k not in TILEMAP_TEXT.get(lang, {}):
+                    continue
+                t = bytearray(image)
+                for row, col, text in TILEMAP_TEXT.get(lang, {}).get(k, []):
+                    font = fnt if k == 0 else a6font
+                    for x, ch in enumerate(text):
+                        t[row * 64 + (col + x) * 2] = font[ch] if ch != ' ' else 0
+                for w in (self.W if lang == 'fr' else []):
+                    O = self.orig[w]
+                    r = patched(O, self.P[lang][w])
+                    b = D.lorom_pc(src)
+                    ch = {x for x in changes(self.P[lang][w], O) if b <= x < b + 0x802}
+                    self.covered[(lang, w)] |= ch
+                    for x in ch:
+                        t[x - b] = r[x]
+                for i in range(0, 0x802, 2):         # the patch's Q (tile $37, its tail $38 below): ours
+                    if t[i] in (0x37, 0x38) and t[i] != image[i]:
+                        t[i] = fnt['Q'] if t[i] == 0x37 else 0
+                c = maps[(li, k)] = self.put(bytes(t))
+                assert (c & 0xFFFF) + 0x802 <= 0x10000
+                variants[li] = (lambda a, c=c, o=o: (a(body[2:5], 0xBF), a(c & 0xFF, c >> 8 & 0xFF, c >> 16),
+                                                     a(body[9:]), a.long(0x5C, self.cpu_of(o + len(body)))))
+            if variants:                             # after the REP #$30 (A's width before it is unknown)
+                self.gate(o + 2, body[2:], True, variants,
+                          lambda a, o=o: (a(body[2:]), a.long(0x5C, self.cpu_of(o + len(body)))), kind='jml')
+
+        # START and ERASE
+        draws = []                                   # (cells, {lang index: tiles})
+        for site in MENU_DRAWS:
+            o = NG.MENU_BASE + (site - 0xA48000)
+            old = bytes(self.out[o:o + 48])
+            assert all(old[6 * k] == 0xA9 and old[6 * k + 2] == 0x8F for k in range(8)), f'lang: ${site:06X}'
+            cells = [int.from_bytes(old[6 * k + 3:6 * k + 6], 'little') for k in range(8)]
+            words = {li: bytes(old[6 * k + 1] for k in range(8)) for li in range(len(self.langs))}
+            for li, lang in enumerate(self.langs):
+                if lang in MENU_WORDS:
+                    words[li] = bytes(fnt[ch] if ch != ' ' else 0 for ch in MENU_WORDS[lang][0][len(draws)].ljust(8))
+            draws.append((cells, words))
+            def draw(li, cells=cells, words=words, o=o):
+                def f(a):
+                    for k in range(8):
+                        a(0xA9, words[li][k]); a.long(0x8F, cells[k])
+                    a.long(0x5C, self.cpu_of(o + 48))
+                return f
+            self.gate(o, old, False, {li: draw(li) for li in words if li and words[li] != words[0]}, draw(0), kind='jml')
+
+        # the change: the footer from the language's tilemap; ERASE in the page's saved rows
+        assert self.change is not None
+        back = OPG.BACKUP - OPG.PAGE_ROWS[0] * 64        # + a cell's offset in the tilemap
+        def change(org):
+            a = Asm(org)
+            a(0x08, 0xE2, 0x30); a.long(0x22, self.read)
+            for li in range(len(self.langs)):
+                a(0xC9, li, (BEQ, f'y{li}'), (JMP, f'n{li}'), f'y{li}:')
+                a(0xC2, 0x30, 0xA2, 0x7E, 0x00)
+                src = maps[(li, 0)] + FOOTER_ROWS[0] * 64
+                a(f'f{li}:', 0xBF, src & 0xFF, src >> 8 & 0xFF, src >> 16); a.long(0x9F, 0x7F0000 + FOOTER_ROWS[0] * 64)
+                a(0xCA, 0xCA, (BPL, f'f{li}'), 0xE2, 0x30)
+                for cells, words in draws:
+                    for k in range(8):
+                        a(0xA9, words[li][k]); a.long(0x8F, back + (cells[k] & 0xFFFF))
+                a(0x28, 0x6B, f'n{li}:')
+            a(0x28, 0x6B)
+            return a.done()
+        co = self.image_of(self.change)
+        assert bytes(self.out[co:co + 4]) == b'\x6b\xea\xea\xea'
+        self.out[co:co + 4] = b'\x5c' + self.put_code(change).to_bytes(3, 'little')
+        assert all((c & 0xFFFF) >> 6 in OPG.PAGE_ROWS for cells, _ in draws for c in cells)
+
+        # the new-game names: the draw routine's name loop, per language with a row of marks below
+        d = MC.DRAW
+        do = self.image_of(d['draw'])
+        head = b'\xbf' + d['name_at'].to_bytes(3, 'little') + b'\xaa'
+        i = bytes(self.out[do:do + 128]).find(head)
+        assert i > 0
+        o = do + i
+        loop = bytes(self.out[o + 5:o + 5 + 8 * MC.NAME_LEN])
+        row_cells = [int.from_bytes(loop[8 * k + 5:8 * k + 8], 'little') for k in range(MC.NAME_LEN)]
+        assert all(loop[8 * k] == 0xBF and loop[8 * k + 4] == 0x8F for k in range(MC.NAME_LEN))
+        n = len(MC.CHARS)
+        def names_for(lang):
+            mid, below = bytearray(), bytearray()
+            for ci, (name, _, _) in enumerate(MC.CHARS):
+                t = OPG.name_tiles(MENU_WORDS.get(lang, ('', {}))[1].get(ci, name), fnt)
+                mid += bytes(t[8:8 + MC.NAME_LEN]); below += bytes(t[16:16 + MC.NAME_LEN])
+                assert not any(t[:8]) and not any(t[8 + MC.NAME_LEN:16])
+            return bytes(mid), bytes(below)
+        def draw_names(lang):
+            mid, below = names_for(lang)
+            tm, tb = self.put(mid), self.put(below)
+            def f(a):
+                a(head)
+                for k in range(MC.NAME_LEN):
+                    a.long(0xBF, tm + k); a.long(0x8F, row_cells[k])
+                    a.long(0xBF, tb + k); a.long(0x8F, row_cells[k] + 64)
+                a.long(0x5C, self.cpu_of(o + 5 + len(loop)))
+            return f
+        variants = {li: draw_names(lang) for li, lang in enumerate(self.langs) if lang in MENU_WORDS}
+        self.gate(o, head + loop, False, variants, draw_names('en'), kind='jml')
+
+        # the patch's own drawing of these (and its tiles: our font has a Q) is not used
+        for lang in MENU_WORDS:
+            for w in self.W:
+                O = self.orig[w]
+                self.covered[(lang, w)] |= {x for x in changes(self.P[lang][w], O) if snes(x) >> 16 == 0xA4}
+        self.report.append('file screens: ' + ', '.join(f'{self.langs[li]} {k}: ${c:06X}' for (li, k), c in sorted(maps.items())
+                                                        if c != TILEMAP_COPIES[k][1]))
 
     def check(self):
         """Every byte each language changes is handled (or a known base difference)."""
@@ -809,10 +1110,10 @@ class Install:
                                      ' '.join(f'${snes(s):06X}+{e - s + 1}' for s, e in rs[:12]))
 
 
-def install(out, weeks, alloc, read_lang, langs, root=ROOT_DIR):
+def install(out, weeks, alloc, read_lang, langs, change=None, root=ROOT_DIR):
     """langs: the OPTIONS page's language codes (English first). Returns report lines."""
     P = load(root)
-    I = Install(out, weeks, P, langs, alloc, read_lang)
+    I = Install(out, weeks, P, langs, alloc, read_lang, change)
     I.text()
     I.font()
     I.items()
@@ -820,6 +1121,7 @@ def install(out, weeks, alloc, read_lang, langs, root=ROOT_DIR):
     I.glyph_fix()
     I.menus()
     I.subtitles()
+    I.files()
     I.drops()
     I.check()
     return I.report

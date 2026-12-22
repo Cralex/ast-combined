@@ -1649,7 +1649,35 @@ that reads the language:
   match the Spanish original (OBJE, TABLAS, ARCO Y FLECHAS, VIDA).
 - English: the boxes match the English original; the regression below.
 
-**French** (done, but for the file screens).
+**Spanish, filling the gaps** (2026-12-21). What the Spanish patch leaves English, in our own
+wording (unofficial; ASCII letters only, as the tiles have no accents), with the mechanisms the
+French work built:
+- File screens: JUGAR, BORRAR, CHICO and CHICA (`lang.MENU_WORDS`), the footer "- GUARDADO
+  AUTOMATICO -" and the continue screen's RESULTADOS, SEMANA 1-4 and PUNTUACION
+  (`lang.TILEMAP_TEXT`, drawn into copies of the tilemaps). The continue screen's font has no
+  D: the menu font's D goes into its first blank tile (`$47`).
+- Pause menu: the item names and the action words (ALZA, LEE, HABLA, TIRA, CORRE, NADA) in the
+  `$8A` tables (`lang.MENU_ITEMS`, `lang.MENU_ACTIONS`, built by `lang.menu_text`), in a twin of
+  each `$8A` copy (windows `$35` and `$37`; French's moved to `$34` and `$36`), chosen by the same
+  data-bank gates as French. The labels drawn as word tiles (TIME, SCORE, EQUIPMENT) are still
+  English.
+- Broadcast subtitles: all 406 cards translated (`tools/subs_es.txt`, keyed by the English
+  card's text, speaker portraits kept where they were). The build decodes each week's English
+  pictures, encodes the Spanish ones with the same tiles, and the subtitle gates take a Spanish
+  variant (the English tile block, so no block gate for Spanish).
+- Checks (week 4): the saved-file menu shows JUGAR, BORRAR, OPTIONS and the Spanish footer; the
+  new-game menu CHICO; the pause menu ARCO Y FLECHAS and ALZA, LEE, HABLA, TIRA, CORRE, NADA.
+  Subtitles from minute 6 for 70 seconds: each of the six rows in VRAM `$6340` is the Spanish
+  card for the English original's row at the same point, and on screen. French and English
+  subtitles unchanged (the same six rows as their originals). At build time every English card
+  decodes and re-encodes to the same bytes, and all 406 translations are used. The file-menu
+  checks under French below were rerun on this build.
+- English regression (language unset, with the French file screens): rooms 144/144 in weeks
+  1-3, the week 4 and Item Fix locksteps 1700/1700. The exit sweeps differ only at the known
+  unstable values, week 1's `038`, and entries where the original hangs as well (week 1
+  `041-048`, week 3 `04F`, `051`; rerun alone: the same hangs, and `050`, `052` identical).
+
+**French** (done; the intro is a build option).
 - Done: text (364 messages; the patch's text ends at `$FE9F`, so the walk counts messages),
   font, `$A3` item names, sheets `$53` and `$78`, and the patch's glyph fix-up: our base's
   routine at `$97:9000` (fix-ups after a decompression) gets a gate that, in French, goes on to
@@ -1695,9 +1723,26 @@ that reads the language:
   - The block's `LDA #$B8 : STA $4304`: in French, the copy's address and bank, then `A = 0`
     as the original leaves it: the routine after it shifts A in 16 bits to make the subtitle
     index, so a stray high byte there sends the wrong rows.
-- Still to do (`lang.DEFERRED`, decided with the user 2026-12-21: later): the file screens
-  (`$A4`-`$A6`; `$A6` reads the save at `$70:201C`), the intro credits (`$A8`, a build option
-  with the slideshows), and `$B1:F568` (1 byte, not identified).
+- File screens (`lang.Install.files`). The patch's file menu: START, ERASE and the new-game
+  names (BOY, GIRL) drawn in code, the footer ("YOUR PROGRESS IS AUTOSAVED") in the `$A4`
+  tilemap, J and Q added to the menu font; and the continue screen's RESULTS 1 and 2 (after a
+  game over: `$9C:D2A8` saves and goes to `$A6:8000`) in the two `$A6` tilemaps.
+  - The three tilemaps are copied to `$7F0000` by alike loops (`$A4:8500`, `$A6:8500`,
+    `$A6:87BE`); a gate after each loop's `REP #$30` (A's width before it is unknown: a gate
+    that assumed it broke START) copies the language's tilemap: the image's with the patch's
+    bytes, its Q (tile `$37`, with a tail tile `$38` below) turned into ours (`$39`).
+  - START (`$A4:8920`) and ERASE (`$A4:8950`, our row 19), 8 x `LDA #tile : STA`: gates with
+    each language's words (`lang.MENU_WORDS`: JOUER, EFFACER).
+  - The new-game names: our mascot menu's name loop gets a gate that draws the language's
+    names (GARÇON with a cedilla, which the patch leaves out, and FILLE; the others as they
+    are) and a row of marks under them.
+  - A language change on the OPTIONS page runs our routine in its change slot: the footer rows
+    from the new language's tilemap, and START and ERASE written into the page's saved rows,
+    so the menu comes back in the new language when the page closes.
+- Not used (`lang.DEFERRED`, decided with the user 2026-12-21: a build option with the
+  slideshows): the intro (`$A8`), where the screen at `$A8:855C` takes its tiles from
+  `$A5:E000` (the patch's small "SEMAINE" letters at `$A5:FB45` and `$FD65`) and its tilemap
+  from `$B1:F000` (`$B1:F568`).
 - Checks: messages 42, 190, 324 pixel-identical to the French-patched original in weeks 1 and 4
   (text box). Week 4: play screen (HUD) pixel-identical to the French original, pause menu too
   except a few background pixels (the room behind it, as in Spanish), the Palace 1 dungeon map
@@ -1707,6 +1752,65 @@ that reads the language:
   VRAM `$6340` goes through the same six contents as in the French original, and as in the
   English original with the language unset; the screenshots show the same French lines.
   Weeks 2 and 3: the data checked at build time (every schedule entry's French picture).
+  File menu (week 4): the saved-file menu as in the French original (JOUER, EFFACER, the footer)
+  with our OPTIONS under them; French to English on the OPTIONS page and back shows START,
+  ERASE and the English footer, English to French JOUER and EFFACER; the new-game menu shows
+  GARÇON, FILLE, LINK. The continue screen was not reached in the emulator (a forced game over
+  went back to play); its two French tilemaps in the image equal the patched ROM's.
+
+**German (analysis, 2026-12-21; not built yet).** `ger_translation_v2.zip`. The inventory
+counts 1.4 KB of changed code in about 85 runs, but most of it is the patch's older base, not
+translation: the patch was made on the release before ours and writes back the older code
+wherever our base differs. Disassembled side by side (week 4, and week 1 where it differs):
+- **Base differences, to drop:** `$80:8049/8181/81C9/899E/8B65/8B7C` (our base's hooks such as
+  `JSL $80F9C0`, `JSR $F760`, `JSR $F6E0`, and the BS-X check's `BRA` turned back into `BNE`);
+  the routines our base keeps in `$80:F6E0-F9C0` and their callers (`$81:D03D`, `$85:E10B`,
+  `$86:C6E1`, `$89:877C`: `JSL $80F720/F740/F6F0` back to plain `STA`/`ADC` of the item counts);
+  `$82:906D`, `$83:F000-F0E8`, `$87:AEA7`, `$8D:AA63` (the hooks the other patches also undo);
+  `$89:E5F3` (weeks 1-2); `$8C:CFB4` and `$8C:DE00` (week 1); `$9C:CBC2`, `$9C:D1D3`,
+  `$9C:D220-D2AC` (our base's routines there, which the builder continuation overwrites);
+  `$A0:8044-806C`, `$A0:810D`, `$A0:88B0-8A28` (our base's broadcast hooks); `$A4:87BC`,
+  `$87CC`, `$8C28`, `$8C78` (our base keeps the file's week byte at `$7FFFB8`); `$A6:879D-87D1`,
+  `$8890`, `$8F0E-8F22` (the continue screen's older joypad reading); `$B8:8000`, `$80F6`,
+  `$8800-88C2` (the subtitle driver: German's `$B8:8800` is our base's `$B8:882B`, shifted);
+  the header.
+- **Also dropped:** the room banks (`$AA-$AF`, about 10 KB in week 4: an older indoors version);
+  the intro (`$A8` code, `$A5:FB45-FBBD`, as French: the slideshow build option); the
+  end-of-week screens (`$B2-$B7`, with their code at `$B2:810C/813B`).
+- **Text:** 364 messages per week in two banks. The patch's index builder walks `$BC:8000`
+  until the start pointer equals `$FF08` (weeks 1-2) or `$FF09` (weeks 3-4): messages 0-340.
+  Then it goes on at `$9C:D210`, walking `$BD:8000` until `$8A79`. The renderer picks the bank
+  by message number (`$8E:9937` `JSR $F430`: `$BD` from message 341, `CPX #$02AA`). Our
+  per-language pointer tables hold 24-bit pointers, so none of this code is needed: the build
+  replays the two walks exactly (the first `$BD` message is never indexed; check it with the
+  jump test) and places the messages. About 33 KB per week (deduplicated across weeks).
+  `$8E:9E56` (`JSL $BDFF00`) is our base's `$BC:FF00` routine moved, as in French.
+- **Font:** `$BE:8924-8BDE` (glyphs and widths of the umlaut characters, inside `lang.FONT`),
+  and the week's item names (`$8D:E030` table, `$A3` strings) in **every** week, where French
+  changes them only in week 1, so the `$A3` gate needs the other weeks' sites as well.
+- **Pause menu, HUD, dungeon map:** `$8A` tables and tile writes as in French (`$8AC1AD-C1F2`,
+  week 1 only; `$8AD644`, `$8AD65B-D67D`), so a third `$8A` twin per copy (two more spare
+  windows). The BG3 tiles: `$1800` bytes uploaded to VRAM `$7000` by `$BA:A000` (weeks 3-4) or
+  `$AF:A000` (weeks 1-2), the same routine as French's, called at `$8E:93A2` **and at
+  `$A0:80D9`** (before the broadcast's `JML $808971`; a gate in each week's `$A0`).
+- **File screens:** the menu font's tiles `$33-$37` are redrawn as Ä, Ö, D, H, J, for JUNGE,
+  MÄDCHEN (new-game names, `$A4:8630` and `$A4:8A90`, 7 letters) and LÖSCHE (ERASE,
+  `$A4:8950`); START stays. Our font already has D, H and J, so German adds Ä and Ö (and Ü if a
+  tilemap uses it) in the free tiles (27 left after Spanish's D) and draws these words through
+  `lang.MENU_WORDS` and the mascot-name gate. The footer (`$A4` tilemap) and RESULTS (`$A6`)
+  through `TILEMAP_COPIES`, with the letters mapped from the patch's tiles to ours.
+- **Subtitles:** the patch re-times them. It rewrites the schedule (`$B8:8530-86BD`, about 200
+  bytes per week) and draws more cards (pictures `$9080-$CCFF`, about 15 KB per week; week 1
+  also redraws the blank card at `$E000`). It leaves the tile block alone: the umlauts come from
+  the BG3 tile upload above. So German needs a schedule copy per week as well as the pictures,
+  with Timeless's edits to the schedule (`timeless`: entries `1B8`, `1BA`, ... at `$B8:8097`)
+  made in the copy too, and a gate where the schedule is read. Also `$B8:814A`: the patch NOPs
+  the tile block's DMA trigger (`STA $420B`); find out whether that's its base or needed.
+- **Still to identify** (in the emulator): `$8C:8161` / `$8C:8231` (3 bytes, `0D 2C 4D` to
+  `2D 2C 6D`), `$8C:ECD7`, `$9F:90F9` and `$9104` (`$23` to `$17`), `$BA:E000` (128 bytes,
+  week 4), sheet bytes in `$96` (3, week 4).
+- **Size:** text about 33 KB, subtitles about 60 KB plus schedules, tiles 6 KB, font and menus a
+  few KB: under 110 KB of the slide area.
 
 **Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
 languages keep their own translation of the original line. Item Fix's eight messages are

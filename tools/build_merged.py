@@ -1697,7 +1697,7 @@ def build(W4, lows, hooked, pack):
         import lang as LG
         LANGS = ['en'] + [l for l in LG.SUPPORTED if l in LG.load(ROOT)]
         read_lang, lang_change = OPG.install(out, alloc_ws, LANGS)
-        LANG_SETUP.update(read=read_lang, langs=LANGS)
+        LANG_SETUP.update(read=read_lang, langs=LANGS, change=lang_change)
         print(f"options page: languages {' '.join(LANGS)}; language read ${read_lang:06X}, change slot ${lang_change:06X}")
     else:
         print('mascots: patches/mascots/ not found, left out')
@@ -1930,7 +1930,7 @@ def main():
         # translations, by the cartridge's language (tools/lang.py)
         if len(LANG_SETUP.get('langs', [])) > 1:
             import lang as LG
-            for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs']):
+            for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs'], LANG_SETUP['change']):
                 print('languages: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)

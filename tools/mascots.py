@@ -48,6 +48,7 @@ ICON_TILE = 0x60                                          # heads at $60-$7F, ar
 ARROW_TILE = 0x5E
 NAME_ROW, NAME_COL, HEAD_COL, LEFT_COL, RIGHT_COL = 16, 16, 13, 11, 24
 NAME_LEN = 7
+DRAW = {}                # set by install: the draw routine and its name tables
 SRAM_SEX = 0xA0601C                                       # the file's $001C in the merged image
 
 
@@ -299,6 +300,7 @@ def install(out, alloc, windows, rom4, root, options=0):
         return a.done()
 
     f_draw = put_code(draw)
+    DRAW.update(draw=f_draw, name_at=name_at, names=names)       # for tools/lang.py's names
 
     def init(org):                   # 8-bit: draw character 0 (the menu then sets $7EFFFE = 0)
         a = Asm(org)
