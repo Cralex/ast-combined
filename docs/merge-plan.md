@@ -1649,7 +1649,7 @@ that reads the language:
   match the Spanish original (OBJE, TABLAS, ARCO Y FLECHAS, VIDA).
 - English: the boxes match the English original; the regression below.
 
-**French** (done, but for the file screens and subtitles).
+**French** (done, but for the file screens).
 - Done: text (364 messages; the patch's text ends at `$FE9F`, so the walk counts messages),
   font, `$A3` item names, sheets `$53` and `$78`, and the patch's glyph fix-up: our base's
   routine at `$97:9000` (fix-ups after a decompression) gets a gate that, in French, goes on to
@@ -1681,15 +1681,32 @@ that reads the language:
   They show no text and the patch's map is pixel-identical to the English original's: closing
   the map with B alone skips `$82:E0A5`, a blank tile goes to VRAM `$47E0` when it opens, and
   something is drawn 4 pixels further while it blinks.
+- Broadcast subtitles. A subtitle is a `$80`-byte tilemap row at `$B8:9000 + k x $80`, chosen
+  each quarter minute from the schedule at `$B8:8500` and sent by DMA to VRAM `$6340`
+  (`$B8:80C0`); a `$150`-byte tile block at `$B8:8200` goes to VRAM `$70F0` (`$B8:8134`). The
+  patch redraws both in place and leaves the schedule alone. Each week's French pictures
+  (`$9000` to the last one the schedule names; 53 KB for the four weeks) and the block (one
+  for all weeks) are copied to the slide area. Two gates per week's `$B8`:
+  - The picture's `STA $4302 : LDA #$0080` (A = the address): in French, an address among the
+    pictures moves to the copy, and the rest of the DMA's setup (to `$80F5`) runs from a copy
+    that writes the bank from the stack (`$4302` reads back as open bus in Mesen, so a later
+    gate can't tell). Other addresses (`$E000`, the blank row in some modes) keep the week's
+    bank.
+  - The block's `LDA #$B8 : STA $4304`: in French, the copy's address and bank, then `A = 0`
+    as the original leaves it: the routine after it shifts A in 16 bits to make the subtitle
+    index, so a stray high byte there sends the wrong rows.
 - Still to do (`lang.DEFERRED`, decided with the user 2026-12-21: later): the file screens
   (`$A4`-`$A6`; `$A6` reads the save at `$70:201C`), the intro credits (`$A8`, a build option
-  with the slideshows), `$B1:F568` (1 byte, not identified), and the broadcast subtitles (`$B8`).
+  with the slideshows), and `$B1:F568` (1 byte, not identified).
 - Checks: messages 42, 190, 324 pixel-identical to the French-patched original in weeks 1 and 4
   (text box). Week 4: play screen (HUD) pixel-identical to the French original, pause menu too
   except a few background pixels (the room behind it, as in Spanish), the Palace 1 dungeon map
   the same (PALAIS 1, 1e, -1; the top rows differ in English as well: timing). Week 1: pause
   menu pixel-identical. Spanish unchanged; English play screen, menu and maps pixel-identical
-  to the English originals.
+  to the English originals. Subtitles (weeks 4 and 1, from minute 6 for 70 seconds): the row in
+  VRAM `$6340` goes through the same six contents as in the French original, and as in the
+  English original with the language unset; the screenshots show the same French lines.
+  Weeks 2 and 3: the data checked at build time (every schedule entry's French picture).
 
 **Not translated (yet).** The witch's line at the end of weeks 1-3 is our English edit; other
 languages keep their own translation of the original line. Item Fix's eight messages are

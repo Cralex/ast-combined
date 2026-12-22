@@ -25,7 +25,7 @@ from collections import defaultdict
 
 import dis65816 as D
 import gfxsheets as G
-from weekswitch import Asm, BCC, BCS, BEQ, BNE, JMP
+from weekswitch import Asm, BCC, BCS, BEQ, BNE, BRA, JMP
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = {
@@ -210,11 +210,10 @@ DROPPED_KINDS = {'end screen'}      # end-of-week pictures: English (later a bui
 # and something is drawn 4 pixels further while it blinks. Routines in $86. Week 4's addresses.
 MAP_CODE = [(0x8A8023, 4), (0x8A80D0, 6), (0x8A813A, 2), (0x8A8157, 4), (0x8A8231, 3)]
 # Not handled yet (French; later, decided 2026-12-21): the file screens ($A4-$A6: $A6 reads the
-# save at $70:201C), the intro credits ($A8: a build option), $B1:F568 (1 byte, not identified), the
-# broadcast subtitles ($B8).
+# save at $70:201C), the intro credits ($A8: a build option), $B1:F568 (1 byte, not identified).
 DEFERRED = {
     'fr': [(0xA48000, 0x8000),
-           (0xA58000, 0x8000), (0xA68000, 0x8000), (0xA88000, 0x8000), (0xB18000, 0x8000), (0xB88000, 0x8000)],
+           (0xA58000, 0x8000), (0xA68000, 0x8000), (0xA88000, 0x8000), (0xB18000, 0x8000)],
 }
 # French pause menu, dungeon map and HUD (bank $8A; weeks 3-4 share week 4's copy, weeks 1-2
 # week 1's, where the bank is 2 bytes further on from $A0xx).
@@ -224,6 +223,12 @@ MENU_CODE = [(0x8ABFBE, 0x8ABFCA), (0x8AC1AA, 0x8AC1D7), (0x8AC1E6, 0x8AC1F2), (
              (0x8ACD6C, 0x8ACD80), (0x8AD13B, 0x8AD14F), (0x8AD612, 0x8AD684)]
 HUD_MOVE = 0x8AE633                 # LDY #$C780 : MVN $7E,$8A (the HUD's tilemap from $8A:ED6F)
 TILES = 0x8E93A2                    # LDA #$7000 : STA $2116 (16-bit A), before the RAW sheets go up
+SUB_SCHEDULE, SUB_ENTRIES = 0xB88500, 0x38 * 4   # the subtitle schedule (tools/timeless.py), a word per quarter minute
+SUB_PICS, SUB_BLANK2 = 0xB89000, 0xE000         # pictures ($80 bytes each; $9000 blank) / the other blank
+SUB_BLOCK, SUB_BLOCK_SIZE = 0xB88200, 0x150     # tiles uploaded to VRAM $70F0 ($B8:811D)
+SUB_DMA_PIC = 0xB880C0           # STA $4302 : LDA #$0080 : STA $4305 : LDA $8500,X (16-bit), the picture's DMA
+SUB_DMA_HEAD = bytes.fromhex('8d0243a980008d0543bd0085')
+SUB_DMA_BLOCK = 0xB88134         # LDA #$B8 : STA $4304 (8-bit A), the tile block's DMA
 GLYPH_FIX = 0x979015                # LDA $7E83A3 : CMP #$45 : BEQ $901E : RTL (after a decompression)
 
 
@@ -728,6 +733,64 @@ class Install:
                           kind='jml')
             self.report.append(f'{lang}: glyph fix-up ${c:06X}')
 
+    def subtitles(self):
+        """French broadcast subtitles: the patch redraws the pictures in place ($80 bytes each at
+        $B8:9000 + k x $80, chosen by the schedule at $B8:8500, which it leaves alone) and the
+        $150-byte tile block at $B8:8200. Per week, copies of both go in the slide area, and the
+        two DMAs get gates. The tile block's bank write (LDA #$B8 : STA $4304) points it at the
+        copy. The picture's STA $4302 (A = its address) moves the address by the copy's offset and
+        runs the rest of the DMA's setup with the copy's bank (it can't read $4302 back), when it is
+        among the pictures (not $E000, the blank one in some modes)."""
+        for li, lang in enumerate(self.langs):
+            if lang not in ('fr',):
+                continue
+            base = SUB_PICS & 0xFFFF
+            pics, blocks = {}, {}                  # bytes -> address (weeks with the same share)
+            for w in self.W:
+                O = self.orig[w]
+                r = patched(O, self.P[lang][w])
+                t = D.lorom_pc(SUB_SCHEDULE)
+                vals = {int.from_bytes(r[t + 2 * i:t + 2 * i + 2], 'little') for i in range(SUB_ENTRIES)}
+                assert bytes(r[t:t + 2 * SUB_ENTRIES]) == bytes(O.rom[t:t + 2 * SUB_ENTRIES]), f'{lang} week {w}: schedule'
+                end = max(v for v in vals if v != SUB_BLANK2) + 0x80
+                assert all(v == SUB_BLANK2 or (base <= v < end and not (v - base) & 0x7F) for v in vals)
+                p0, p1 = D.lorom_pc(SUB_PICS), D.lorom_pc(SUB_PICS) + (end - base)
+                b0 = D.lorom_pc(SUB_BLOCK)
+                ch = {o for o in changes(self.P[lang][w], O) if snes(o) >> 16 == 0xB8}
+                inside = {o for o in ch if p0 <= o < p1 or b0 <= o < b0 + SUB_BLOCK_SIZE}
+                assert ch == inside, f'{lang} week {w}: $B8 changes outside the pictures: ${snes(min(ch - inside)):06X}'
+                self.covered[(lang, w)] |= ch
+                pic, blk = bytes(r[p0:p1]), bytes(r[b0:b0 + SUB_BLOCK_SIZE])
+                if pic not in pics:
+                    pics[pic] = self.put(pic)
+                if blk not in blocks:
+                    blocks[blk] = self.put(blk)
+                pc, bc = pics[pic], blocks[blk]
+                assert (pc & 0xFFFF) + len(pic) <= 0x10000 and (bc & 0xFFFF) + SUB_BLOCK_SIZE <= 0x10000
+                o = self.W[w].image_offset(D.lorom_pc(SUB_DMA_PIC))
+                bank = self.out[o + 0x2C]                   # the LDA #$B8 at $80EB
+                tail = bytes(self.out[o + 0x0C:o + 0x35])   # $80CC-$80F4: CMP #$9000 ... STA $420B
+                assert bytes(self.out[o:o + 0x0C]) == SUB_DMA_HEAD and tail[0x1F:0x24] == bytes([0xA9, bank, 0x8D, 0x04, 0x43])
+                back = self.cpu_of(o + 0x35)                # $80F5 (PLA ... RTL)
+                tail = tail[:0x1F] + bytes([0x8E, 0x04, 0x43]) + b'\xea\xea' + tail[0x24:]   # STX $4304
+                fr = (lambda a, pc=pc, end=end, bank=bank, tail=tail, back=back: (   # the bank via the stack
+                    a(0xC9, base & 0xFF, base >> 8, (BCC, 'keep'), 0xC9, end & 0xFF, end >> 8, (BCS, 'keep'),
+                      0x18, 0x69, (pc - base) & 0xFF, (pc - base) >> 8 & 0xFF, 0xF4, pc >> 16, pc >> 16, (BRA, 'go'),
+                      'keep:', 0xF4, bank, bank, 'go:'),
+                    a(SUB_DMA_HEAD), a(0xFA), a(tail), a.long(0x5C, back)))
+                orig = lambda a, o=o: (a(SUB_DMA_HEAD[:6]), a.long(0x5C, self.cpu_of(o + 6)))
+                self.gate(o, SUB_DMA_HEAD[:6], True, {li: fr}, orig, kind='jml')
+                o = self.W[w].image_offset(D.lorom_pc(SUB_DMA_BLOCK))
+                assert self.out[o + 1] == bank
+                old = bytes([0xA9, bank, 0x8D, 0x04, 0x43])
+                orig = lambda a, bank=bank: a(0xA9, bank, 0x8D, 0x04, 0x43, 0x6B)
+                fr = (lambda a, bc=bc: (a(0xC2, 0x20, 0xA9), a(bc & 0xFF, bc >> 8 & 0xFF),
+                                        a(0x8D, 0x02, 0x43, 0xA9, 0x00, 0x00,     # A's high byte 0, as before
+                                          0xE2, 0x20, 0xA9, bc >> 16, 0x8D, 0x04, 0x43, 0x6B)))
+                self.gate(o, old, False, {li: fr}, orig)
+            self.report.append(f'{lang}: subtitles: {len(pics)} picture sets ({sum(map(len, pics)) // 1024} KB), '
+                               f'{len(blocks)} tile blocks')
+
     def check(self):
         """Every byte each language changes is handled (or a known base difference)."""
         for li, lang in enumerate(self.langs):
@@ -756,6 +819,7 @@ def install(out, weeks, alloc, read_lang, langs, root=ROOT_DIR):
     I.sheets()
     I.glyph_fix()
     I.menus()
+    I.subtitles()
     I.drops()
     I.check()
     return I.report
