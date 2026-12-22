@@ -18,7 +18,7 @@ These change nothing when applied to the Official ROMs. The Official set already
 
 | Patch | Weeks | Differs per week | Where | Notes |
 |---|---|---|---|---|
-| Cancel flute transport | 1–4 (one file per week) | ~200 | `$86` (new code in free space), `$8A` (hook) | The French translation already contains it |
+| Cancel flute transport | 1–4 (one file per week) | ~200 | `$86` (new code in free space), `$8A` (hook) | The French translation already contains it. Always on in the merged image (merge-plan 5ag) |
 | Grab items with sword | all (one file) | 121 | `$86` | |
 | Lamp burns enemies | all | 14 | `$88` | |
 | Pot smashing (L2+ sword) | all | 112 | `$9D`, `$81` | |

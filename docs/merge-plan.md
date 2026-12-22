@@ -1717,7 +1717,8 @@ French work built:
 - Dropped as well: the patch's overworld map tweaks (`lang.MAP_CODE`, routines in `$86`).
   They show no text and the patch's map is pixel-identical to the English original's: closing
   the map with B alone skips `$82:E0A5`, a blank tile goes to VRAM `$47E0` when it opens, and
-  something is drawn 4 pixels further while it blinks.
+  something is drawn 4 pixels further while it blinks. (They turned out to be the cancel flute
+  transport patch, now always on in every language: section 5ag.)
 - Broadcast subtitles. A subtitle is a `$80`-byte tilemap row at `$B8:9000 + k x $80`, chosen
   each quarter minute from the schedule at `$B8:8500` and sent by DMA to VRAM `$6340`
   (`$B8:80C0`); a `$150`-byte tile block at `$B8:8200` goes to VRAM `$70F0` (`$B8:8134`). The
@@ -1920,6 +1921,33 @@ each language; English unchanged. Week 4's message 235 is the original line, lef
 language (no broadcast follows week 4, so it is very likely unused; the Spanish patch's copy
 there runs past the box's edge).
 
+## 5ag. Cancel flute transport, always on (2026-12-22)
+
+The user's choice: always on, no menu item (the wishlist: "I would consider permanently
+enabling this in all builds"). `patches/ast_cancel_flute.zip` (the site's
+`ast_cancel_flute_w{1-4}.ips`, headered; read in memory), installed by `tools/flute.py` after
+Item Fix; left out when the zip is missing. On the bird's map, B alone closes the map without
+flying (the other buttons fly as before), and a round B button icon blinks in turn with the
+location marker.
+
+- **The patch:** routines at `$86:F2C0-$F43E`, the same bytes in all four weeks, and five hooks
+  in the overworld map module (`$8A`; weeks 3-4 two bytes earlier from `$8A:813A` on):
+  `$8023` (the map opens: the icon's tile to VRAM `$47E0`), `$80D0` (the buttons: B alone sets
+  a flag at `$7F5006`, which only the boot-time RAM clear touches in the originals), `$813C`
+  (the marker's blink test, now in the draw routine), `$8159` (the draw: the icon on alternate
+  blink phases) and `$8232` (`JSL $82:E0A5`, the flight: skipped when the flag is set).
+- **Here:** the routines in allocated space, the tile's address moved into the DMA routine;
+  the two that return into `$8A` once per `$8A` copy. Weeks 3 and 4 share week 4's copy, and
+  its `$8230` already holds the bank sharing's jump to each week's variant of the flight call:
+  the leave stub runs those 4 bytes (a `JSL` comes back to the stub, the jump returns to
+  `$8234` by itself). Weeks 1 and 2 share week 1's copy. Build checks: every patch byte
+  accounted for, the original bytes at every site, a site shared by two weeks given the same
+  hook.
+- **Checks:** the map opened as the bird does (`$11 = $0A`, `$010C`, `$10 = $0A`) outdoors in
+  weeks 1 and 3: B returns to the overworld with Link where he was, A flies (week 3 to another
+  area); in the build without the patch B flies like A. The icon shows in the blink phase.
+  Week 4 not run (its file starts in the sanctuary; it uses week 3's copy and path).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1937,7 +1965,8 @@ there runs past the box's edge).
    (8-11% of each low week's code), probably too little to notice.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
    5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
-   are under way (5af: Spanish, French, German and Japanese done). Mascots:
+   are under way (5af: Spanish, French, German and Japanese done); cancel flute transport is
+   always on (5ag). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

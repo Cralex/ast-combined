@@ -1928,6 +1928,13 @@ def main():
                     print('item fix: ' + line)
             else:
                 print('item fix: rooms need patches/mq/ too, left out')
+        # cancel flute transport, always on (tools/flute.py)
+        import flute as FL
+        rep = FL.install(out, [W4] + lows, alloc_st, ROOT)
+        if rep is None:
+            print(f'cancel flute: {FL.ZIP} not found, left out')
+        for line in rep or []:
+            print('cancel flute: ' + line)
         # translations, by the cartridge's language (tools/lang.py)
         if len(LANG_SETUP.get('langs', [])) > 1:
             import lang as LG

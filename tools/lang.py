@@ -248,6 +248,7 @@ DROPPED_KINDS = {'end screen'}      # end-of-week pictures: English (later a bui
 # patch's own map is identical to the English original's). Closing the map with B alone skips
 # $82:E0A5 on the way out (a flag at $7F5006), a blank tile goes to VRAM $47E0 when it opens,
 # and something is drawn 4 pixels further while it blinks. Routines in $86. Week 4's addresses.
+# (The cancel flute transport patch: always on in every language, tools/flute.py.)
 MAP_CODE = [(0x8A8023, 4), (0x8A80D0, 6), (0x8A813A, 2), (0x8A8157, 4), (0x8A8231, 3)]
 # Not handled (French; decided 2026-12-21: a build option with the slideshows): the intro ($A8),
 # with the screen at $A8:855C whose tiles are $A5:E000 (the patch's small "SEMAINE" letters at
