@@ -246,11 +246,15 @@ def changed_messages(r, P):
             if r[tb + a0[i]:tb + a0[i + 1]] != new[tb + a0[i]:tb + a0[i + 1]]}
 
 
+CHAINED = []    # (week, message, check) of each chain_text, for tools/lang.py (build_merged clears it)
+
+
 def chain_text(out, W, put, check, msg_id, msg):
     """Message msg_id (in the weeks check picks) comes from a copy of msg: a stub chained at the
     text hook $8E:993C of week W's copy (after Item Fix's; tools/lang.py's comes after, for the
-    other languages). check(a): 8-bit A, branches to 'out' when the copy is not wanted. Returns
-    the stub's address."""
+    other languages: it shows its own version of the message under the same check, CHAINED).
+    check(a, out): 8-bit A, branches to label out (default 'out') when the copy is not wanted.
+    Returns the stub's address."""
     import itemfix as IFX
     o = W.image_offset(D.lorom_pc(IFX.TEXT_HOOK))
     cur = bytes(out[o:o + 7])
@@ -264,13 +268,14 @@ def chain_text(out, W, put, check, msg_id, msg):
     def stub(org):                          # 16-bit M/X
         a = Asm(org)
         before(a)
-        a(0x08, 0x48, 0xE2, 0x20); check(a)
+        a(0x08, 0x48, 0xE2, 0x20); check(a, 'out')
         a(0xC2, 0x20, 0xAD, IFX.MESSAGE_ID & 0xFF, IFX.MESSAGE_ID >> 8, 0xC9, msg_id & 0xFF, msg_id >> 8, (BNE, 'out'))
         a(0xA9, m & 0xFF, m >> 8 & 0xFF, 0x85, 0x04, 0xA9, m >> 16, 0x00, 0x85, 0x06)
         a('out:', 0xC2, 0x20, 0x68, 0x28, 0x6B)
         return a.done()
     s = put(stub)
     out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea' * 3
+    CHAINED.append((W.week, msg_id, check))
     return s
 
 
@@ -321,9 +326,9 @@ def hurricane(out, weeks, put, settings, root, S):
     S.hook(W4, HUR_END[0], HUR_END[1], b'\x22' + g_end.to_bytes(3, 'little'), 'hurricane')
 
     # message 311 in week 4 with the setting on: the patch's version
-    def check(a):
-        a.long(0x22, settings); a(0x29, OPG.HURRICANE, (BEQ, 'out'))
-        a.long(0xAF, IFX.WEEK); a(0xC9, 4, (BNE, 'out'))
+    def check(a, out):
+        a.long(0x22, settings); a(0x29, OPG.HURRICANE, (BEQ, out))
+        a.long(0xAF, IFX.WEEK); a(0xC9, 4, (BNE, out))
     s = chain_text(out, W4, put, check, HUR_MSG, msgs[HUR_MSG])
     return [f'hurricane spin: hooks at ${HUR_START[0]:06X} ${HUR_END[0]:06X} (week 4), '
             f'$87 routine ${f87:06X}, code ${a4:06X}, message {HUR_MSG} via ${s:06X}']

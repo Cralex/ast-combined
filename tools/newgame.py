@@ -7,8 +7,10 @@ file at once: it opens this page, on the same screen:
         STRONGER BOSSES       OFF
         TIMELESS              OFF
         EXTRA ITEMS           OFF
-        QUARTER MAGIC         OFF
+        MAGIC UPGRADE         OFF
         START
+
+The words are in the cartridge's language (tools/uitext.py).
 
 Up/Down move the fairy, Left/Right or A switch the option under it, START (or A on START)
 makes the file with these options (tools/options.py: SEL, written by weekswitch.new_stub),
@@ -16,14 +18,16 @@ B goes back to the character row. These options are locked once the file exists.
 
 The menu loop ($A4:8569 JSR $8800, the tilemap upload, then $856C: START?) gets a hook at
 $856C that runs this page while it is open (PAGE != 0), else goes on as before.
-The menu font gains H, J, Q and Z in blank tiles $37-$3A.
+The menu font gains H, J, Q and Z in blank tiles $37-$3A, and Ä, Ö and Ü (the German patch's
+letters, for every build) in $3D-$3F.
 """
 from weekswitch import Asm, BEQ, BNE, BMI, BPL, BRA, JMP, FONT
 import options as OP
+import uitext as UT
 
 PAGE = 0x7EFFF3          # 0: the character row; n: this page, the fairy on item n - 1
 ITEMS = [('MASTER QUEST', OP.MQ), ('STRONGER BOSSES', OP.BOSSES), ('TIMELESS', OP.TIMELESS),
-         ('EXTRA ITEMS', OP.ITEMFIX), ('QUARTER MAGIC', OP.MAGIC)]
+         ('EXTRA ITEMS', OP.ITEMFIX), ('MAGIC UPGRADE', OP.MAGIC)]
 ROW0, ROW_STEP, START_GAP = 11, 2, 0     # first item's row; START (row 21) as the items
 FAIRY_COL, LABEL_COL, VALUE_COL = 5, 8, 25
 CLEAR_ROWS, CLEAR_COLS = range(10, 23), range(3, 29)   # 22: the fairy's lower half on START
@@ -41,12 +45,37 @@ GLYPHS = {
     'Z': ['777777..', '711117..', '777717..', '..7177..', '.7177...', '717777..', '711117..', '777777..'],
 }
 GLYPH_TILE = 0x37
+UMLAUTS = {     # the German patch's menu letters
+    'Ä': ['777777..', '717717..', '771177..', '717717..', '711117..', '717717..', '717717..', '777777..'],
+    'Ö': ['777777..', '717717..', '771177..', '717717..', '717717..', '717717..', '771177..', '.7777...'],
+    'Ü': ['777777..', '717717..', '777777..', '717717..', '717717..', '717717..', '771177..', '.7777...'],
+}
+UMLAUT_TILE = 0x3D       # after tools/optionspage.py's tilde and cedilla ($3B, $3C)
+DASH = 0x2C              # the menu font's '-'
 
 
 def font():
     f = dict(FONT)
     f.update({c: GLYPH_TILE + i for i, c in enumerate(GLYPHS)})
+    f.update({c: UMLAUT_TILE + i for i, c in enumerate(UMLAUTS)})
+    f['-'] = DASH
     return f
+
+
+def lang_x(a, read, offs):
+    """8-bit M/X in; out 8-bit M, 16-bit X = the language's block in a uitext.table (offs: its
+    offsets' address; read: the language read routine, or None: English only)."""
+    if read is None:
+        a(0xC2, 0x10, 0xA2, 0x00, 0x00)
+        return
+    a.long(0x22, read); a(0xC2, 0x30, 0x29, 0xFF, 0x00, 0x0A, 0xAA)
+    a.long(0xBF, offs); a(0xAA, 0xE2, 0x20)
+
+
+def copy(a, src, dst, n):
+    """8-bit A, 16-bit X: n tiles from src + X to the tilemap at dst."""
+    for k in range(n):
+        a.long(0xBF, src + k); a.long(0x8F, dst + 2 * k)
 
 
 def tile_4bpp(rows):
@@ -73,9 +102,10 @@ def find_menu(out):
     return i - (LOOP - 0x8000)
 
 
-def install(out, alloc, draw):
+def install(out, alloc, draw, read=None, langs=('en',)):
     """alloc(size) -> (file offset, CPU address); draw: tools/mascots.py's character row
-    routine (JSL, A = character). Returns the hook's CPU address."""
+    routine (JSL, A = character); read: the language read routine (tools/optionspage.py's
+    make_read) and langs its languages. Returns the hook's CPU address."""
     global MENU_BASE
     fnt = font()
     base = MENU_BASE = find_menu(out)
@@ -86,6 +116,10 @@ def install(out, alloc, draw):
         o = tiles + 32 * (GLYPH_TILE + i)
         assert not any(out[o:o + 32]), f'tile ${GLYPH_TILE + i:02X} is not blank'
         out[o:o + 32] = tile_4bpp(GLYPHS[c])
+    for i, c in enumerate(UMLAUTS):
+        o = tiles + 32 * (UMLAUT_TILE + i)
+        assert not any(out[o:o + 32]), f'tile ${UMLAUT_TILE + i:02X} is not blank'
+        out[o:o + 32] = tile_4bpp(UMLAUTS[c])
 
     def put(make, *args):
         size = len(make(0x808000, *args))
@@ -98,9 +132,11 @@ def install(out, alloc, draw):
     n = len(ITEMS)
     rows = [ROW0 + ROW_STEP * i for i in range(n)] + [ROW0 + ROW_STEP * n + START_GAP]
 
-    def text(a, row, col, s):
-        for k, ch in enumerate(s):
-            a(0xA9, fnt[ch] if ch != ' ' else 0); a.long(0x8F, cell(row, col + k))
+    width = VALUE_COL - LABEL_COL - 1
+    parts = [(label, width) for label, _ in ITEMS] + [('START', width), ('ON', 3), ('OFF', 3)]
+    data, starts = UT.table(langs if read else ('en',), fnt, parts)
+    words, offs = put(lambda org: data), put(lambda org: starts)
+    at = {en: sum(w for _, w in parts[:k]) for k, (en, _) in enumerate(parts)}
 
     def clear(org):                  # any mode: rows 10-22 blank, then 8-bit M/X
         a = Asm(org)
@@ -116,13 +152,15 @@ def install(out, alloc, draw):
     def page(org):                   # 8-bit M/X: draw the page
         a = Asm(org)
         a.long(0x22, f_clear)
+        lang_x(a, read, offs)
         for (label, bit), r in zip(ITEMS, rows):
-            text(a, r, LABEL_COL, label)
+            copy(a, words + at[label], cell(r, LABEL_COL), width)
             a.long(0xAF, OP.SEL); a(0x29, bit, (BEQ, f'off{r}'))
-            text(a, r, VALUE_COL, 'ON '); a((BRA, f'v{r}'))
-            a(f'off{r}:'); text(a, r, VALUE_COL, 'OFF')
+            copy(a, words + at['ON'], cell(r, VALUE_COL), 3); a((BRA, f'v{r}'))
+            a(f'off{r}:'); copy(a, words + at['OFF'], cell(r, VALUE_COL), 3)
             a(f'v{r}:')
-        text(a, rows[-1], LABEL_COL, 'START')
+        copy(a, words + at['START'], cell(rows[-1], LABEL_COL), width)
+        a(0xE2, 0x30)
         a.long(0xAF, PAGE); a(0x3A, 0x0A, 0xAA)                  # X = (PAGE - 1) * 2
         a(0xC2, 0x30); a.long(0xBF, fairy); a(0xAA, 0xE2, 0x20)  # X = the fairy's cell
         for t, d in ((0x14, 0), (0x15, 2), (0x16, 64), (0x17, 66)):

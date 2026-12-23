@@ -25,7 +25,8 @@ the page in the menu box:
 
 Up/Down move the fairy (wrapping); Left/Right or A change the line under it; B, START or A on
 BACK go back to the menu. The menu rows are saved in save RAM while the page is open and put
-back after.
+back after. The words (OPTIONS in the menu too) are in the cartridge's language
+(tools/uitext.py), redrawn when it changes.
 
 The language is one setting for the whole cartridge, not part of the file (it changes no save
 data, and ERASE leaves it):  LANG = 'L' 'G' n ~n  in save RAM ($1E14, next to the options;
@@ -43,6 +44,7 @@ where they act).
 """
 from weekswitch import Asm, BEQ, BNE, BPL, BRA, BCS, JMP, SRAM
 import newgame as NG
+import uitext as UT
 
 LANG = SRAM + 0x1E14
 SETTINGS = SRAM + 0x1E18
@@ -71,7 +73,8 @@ LOOP, START = 0x899E, 0x8A40
 TITLE_ROW, LANG_ROW, BACK_ROW = 8, 10, 21
 TOGGLE_ROWS = tuple(range(12, 20))
 LINES = (LANG_ROW,) + TOGGLE_ROWS + (BACK_ROW,)
-LABEL_COL, VALUE_COL, FAIRY_COL = 7, 20, 4
+LABEL_COL, VALUE_COL, FAIRY_COL = 6, 21, 3
+LABEL_W, TITLE_COL, WORD_W = VALUE_COL - LABEL_COL - 1, 12, 8     # WORD_W: OPTIONS, the title and the menu item
 TILDE, CEDILLA = 0x3B, 0x3C          # menu tiles (blank in the original)
 
 
@@ -152,9 +155,17 @@ def cell(row, col):
     return 0x7F0000 + row * 64 + col * 2
 
 
-def install(out, alloc, langs, settings):
-    """langs: the language codes built in, English first; settings: settings_stub's routine.
-    Returns (read stub, CHANGE slot)."""
+def make_read(out, alloc, langs):
+    """The language read routine (read_stub) for langs, placed: its address."""
+    code = read_stub(0x808000, len(langs))
+    fo, org = alloc(len(code))
+    out[fo:fo + len(code)] = read_stub(org, len(langs))
+    return org
+
+
+def install(out, alloc, langs, settings, read):
+    """langs: the language codes built in, English first; settings: settings_stub's routine;
+    read: make_read's routine. Returns the CHANGE slot."""
     fnt = NG.font()
     base = NG.MENU_BASE
     assert base is not None, 'newgame.install first'
@@ -173,13 +184,22 @@ def install(out, alloc, langs, settings):
         assert len(code) == size
         out[fo:fo + size] = code
         return org
-    read = put(lambda org: read_stub(org, n))
     change = put(lambda org: bytes([0x6B, 0xEA, 0xEA, 0xEA]))       # RTL until lang.py
     names = put(lambda org: bytes(b for c in langs for b in name_tiles(NAMES[c], fnt)))
 
-    def text(a, row, col, s):
-        for k, ch in enumerate(s):
-            a(0xA9, fnt[ch] if ch != ' ' else 0); a.long(0x8F, cell(row, col + k))
+    labels = ['LANGUAGE'] + [label for label, _, _ in TOGGLES] + ['BACK']
+    parts = [('OPTIONS', WORD_W)] + [(w, LABEL_W) for w in labels] + [('ON', 3), ('OFF', 3)]
+    data, starts = UT.table(langs, fnt, parts)
+    words, offs = put(lambda org: data), put(lambda org: starts)
+    at = {en: sum(w for _, w in parts[:k]) for k, (en, _) in enumerate(parts)}
+
+    def item(org):                    # 8-bit M/X: OPTIONS in the menu
+        a = Asm(org)
+        NG.lang_x(a, read, offs)
+        NG.copy(a, words + at['OPTIONS'], cell(ITEM_ROWS[2], TEXT_COL), WORD_W)
+        a(0xE2, 0x30, 0x6B)
+        return a.done()
+    f_item = put(item)
 
     def sound(a):                     # the menu's cursor sound (as $A4:8840)
         a.long(0xAF, 0x7FFFC3); a((BNE, 's2'))
@@ -207,7 +227,7 @@ def install(out, alloc, langs, settings):
         for r in (20, 21, 22):
             for c in range(CURSOR_COL, 28):
                 a.long(0x8F, cell(r, c))
-        text(a, ITEM_ROWS[2], TEXT_COL, 'OPTIONS')
+        a.long(0x22, f_item)
         a(0xA9, 0x00); a.long(0x8F, CURSOR); a.long(0x8F, STATE)
         a(0x6B)
         return a.done()
@@ -220,11 +240,16 @@ def install(out, alloc, langs, settings):
         for k, row in enumerate((LANG_ROW - 1, LANG_ROW, LANG_ROW + 1)):
             for i in range(8):
                 a.long(0xBF, names + 8 * k + i); a.long(0x8F, cell(row, VALUE_COL + i))
+        NG.lang_x(a, read, offs)                                    # 16-bit X from here
+        NG.copy(a, words + at['OPTIONS'], cell(TITLE_ROW, TITLE_COL), WORD_W)
+        for w, row in zip(labels, LINES):
+            NG.copy(a, words + at[w], cell(row, LABEL_COL), LABEL_W)
         for (label, bit, inv), row in zip(TOGGLES, TOGGLE_ROWS):
             a.long(0x22, settings); a(0x29, bit, (BEQ, f'off{row}'))
-            text(a, row, VALUE_COL, 'OFF' if inv else 'ON '); a((BRA, f'v{row}'))
-            a(f'off{row}:'); text(a, row, VALUE_COL, 'ON ' if inv else 'OFF')
+            NG.copy(a, words + at['OFF' if inv else 'ON'], cell(row, VALUE_COL), 3); a((BRA, f'v{row}'))
+            a(f'off{row}:'); NG.copy(a, words + at['ON' if inv else 'OFF'], cell(row, VALUE_COL), 3)
             a(f'v{row}:')
+        a(0xE2, 0x30)
         a.long(0xAF, STATE); a(0x3A)
         fairy(a, LINES, FAIRY_COL, page_cells)
         a(0x6B)
@@ -255,12 +280,6 @@ def install(out, alloc, langs, settings):
             a(0xA2, 6, 0x00)
             a(f'c{r}:'); a.long(0x9F, cell(r, 0)); a(0xE8, 0xE8, 0xE0, 58, 0x00, (BNE, f'c{r}'))
         a(0xE2, 0x10)
-        text(a, TITLE_ROW, 12, 'OPTIONS')
-        text(a, LANG_ROW, LABEL_COL, 'LANGUAGE')
-        for (label, bit, inv), row in zip(TOGGLES, TOGGLE_ROWS):
-            assert LABEL_COL + len(label) < VALUE_COL, label
-            text(a, row, LABEL_COL, label)
-        text(a, BACK_ROW, LABEL_COL, 'BACK')
         a(0xA9, 0x01); a.long(0x8F, STATE)
         a('redraw:'); a.long(0x22, f_page); a((JMP, 'snd'))
         # the page
@@ -292,6 +311,7 @@ def install(out, alloc, langs, settings):
         a('close:', 0xC2, 0x10, 0xA2, (len(PAGE_ROWS) * 64 - 1) & 0xFF, (len(PAGE_ROWS) * 64 - 1) >> 8)
         a('rs:'); a.long(0xBF, BACKUP); a.long(0x9F, cell(PAGE_ROWS[0], 0)); a(0xCA, (BPL, 'rs'))
         a(0xE2, 0x10, 0xA9, 0x00); a.long(0x8F, STATE)
+        a.long(0x22, f_item)                                            # in the language now
         a(0xA9, 0x02); a.long(0x8F, CURSOR)
         fairy(a, ITEM_ROWS, CURSOR_COL, menu_cells)
         a((JMP, 'snd'))
@@ -310,4 +330,4 @@ def install(out, alloc, langs, settings):
     o = base + (KEYS - 0x8000)
     assert bytes(out[o:o + 11]) == bytes.fromhex('ad2100291000f0034c408a'), 'menu keys'
     out[o:o + 11] = b'\x5c' + f_keys.to_bytes(3, 'little') + b'\xea' * 7
-    return read, change
+    return change

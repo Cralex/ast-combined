@@ -592,6 +592,21 @@ WITCH_TEXT = {
     'de': ('Du hast noch einen langen', 'Du hast noch einen langen/Weg vor dir. Komm bald/wieder! Hehehe.'),
     'ja': ('まだまだ先は長いぞよ', 'まだまだ先は長いぞよ/またすぐに　来るのじゃぞえ/ヒッヒッヒ'),
 }
+# Messages the English build replaces under a setting (sword.chain_text: the hurricane spin's hint,
+# week 4, with HURRICANE on; the magic upgrade's reward, week 3, with the file's MAGIC): our wording
+# in each language (unofficial), shown under the same check (sword.CHAINED)
+CHAINED_TEXT = {
+    (4, 311): {
+        'es': '¡La Espada Maestra te/escogió! Mantén B al girar/para el giro huracán.',
+        'fr': "Excalibur a choisi son/porteur! Maintiens B en/tournant pour l'ouragan.",
+        'de': 'Das Master Schwert hat dich/erwählt! Halte B beim Drehen/für den Wirbelsturm.',
+        'ja': 'マスターソードが君を選んだ!/Bを　おしたまま　回ると/ハリケーンだ!'},
+    (3, 265): {
+        'es': 'Excelente trabajo, Héroe de/la Luz. Como recompensa,/aumento tu magia.',
+        'fr': "Excellent travail, Héros/de Lumière. En récompense,/j'augmente ta magie.",
+        'de': 'Ausgezeichnet, Held des/Lichtes. Zur Belohnung/stärke ich deine Magie.',
+        'ja': '光の勇者よ/すばらしいカツヤクです/ほうびに　魔力を　高めよう'},
+}
 TEXT_CHARS = {'.': 0x41, ',': 0x42, '!': 0x3E, '?': 0x3F, "'": 0x4D, '-': 0x40}
 TEXT_ACCENTS = {'es': {'á': 0x4D, 'é': 0x5C, 'í': 0x5D, 'ó': 0x5E, 'ú': 0x5F, 'ñ': 0x59, '¿': 0x5A, '¡': 0x5B},
                 'fr': {'é': 0x5B, 'è': 0x5A, 'ê': 0x5C, 'à': 0x5D, 'â': 0x5F, 'ô': 0x59, 'û': 0x45, 'î': 0x46},
@@ -751,8 +766,9 @@ def item_names(rom):
 
 class Install:
     def __init__(self, out, weeks, patches, langs, alloc, read_lang, change=None, read_opts=None, itemfix_opts=None,
-                 subs=None):
+                 subs=None, chained=()):
         self.out, self.alloc, self.read, self.change = out, alloc, read_lang, change
+        self.chained = chained                      # sword.CHAINED: (week, message, check)
         self.subs = subs                            # (settings routine, bit): the subtitles-off setting
         self.if_opts = itemfix_opts                 # the file options' reader when Item Fix is in
         self.opts = read_opts                       # the file options' reader when Timeless is in
@@ -845,6 +861,7 @@ class Install:
             P_IF = IFX.load(ROOT_DIR)
             if_msgs = {w: IFX.changed_messages(self.orig[w], P_IF) if w in P_IF else {} for w in ITEMFIX_WEEKS}
         bodies, placed = {}, {}
+        extra = {}                                   # (lang index, week) -> [(message, check, address)]
         for li, lang in enumerate(self.langs):
             if lang == 'en':
                 continue
@@ -875,6 +892,13 @@ class Install:
                 if ptrs not in placed:
                     placed[ptrs] = self.put(ptrs)
                 tables[(li, w)] = placed[ptrs]
+                for cw, msg, check in self.chained:            # our version of a chained message
+                    if cw == w:
+                        wt = None if lang == 'ja' else r[D.lorom_pc(FONT_WIDTH_TABLE):D.lorom_pc(FONT_WIDTH_TABLE) + 0x100]
+                        body = encode_text(lang, CHAINED_TEXT[(w, msg)][lang], wt)
+                        if body not in bodies:
+                            bodies[body] = self.put(body)
+                        extra.setdefault((li, w), []).append((msg, check, bodies[body]))
                 if self.if_opts is not None and w in ITEMFIX_WEEKS:   # Item Fix's messages in our wording
                     assert set(ITEMFIX_WEEKS[w]) == set(if_msgs[w]), f'item fix: week {w} changes {sorted(if_msgs[w])}'
                     wt = None if lang == 'ja' else r[D.lorom_pc(FONT_WIDTH_TABLE):D.lorom_pc(FONT_WIDTH_TABLE) + 0x100]
@@ -902,6 +926,12 @@ class Install:
                     if l2 != li:
                         continue
                     a.long(0xAF, WEEK); a(0xC9, w, (BEQ, f'w{li}_{w}'), (JMP, f'nw{li}_{w}'), f'w{li}_{w}:')
+                    for msg, check, m in extra.get((li, w), []):
+                        skip = f'cx{li}_{w}_{msg}'
+                        check(a, skip)                     # 8-bit A
+                        a(0xC2, 0x20); a.long(0xAF, 0x7E0000 | MESSAGE_ID); a(0xC9, msg & 0xFF, msg >> 8, (BNE, skip))
+                        a(0xA9, m & 0xFF, m >> 8 & 0xFF, 0x85, 0x04, 0xA9, m >> 16, 0x00, 0x85, 0x06, (JMP, 'out'))
+                        a(f'{skip}:', 0xE2, 0x20)
                     a(0xC2, 0x30); a.long(0xAF, 0x7E0000 | MESSAGE_ID)
                     a(0xC9, count & 0xFF, count >> 8, (BCC, f'ok{li}_{w}'), (JMP, 'out'))
                     a(f'ok{li}_{w}:', 0x0A, 0x18); a.long(0x6F, 0x7E0000 | MESSAGE_ID); a(0xAA)   # X = message * 3
@@ -927,6 +957,9 @@ class Install:
             s = self.put_code(lambda org: stub(org, before))
             self.out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea' * 3
             n.append(f'${self.cpu_of(o):06X} -> ${s:06X}')
+        if extra:
+            self.report.append('text: chained messages ' + ', '.join(
+                sorted({f'{m} (week {w})' for (li, w), v in extra.items() for m, _, _ in v})))
         if if_tables:
             self.report.append('text: Item Fix messages (' + ', '.join(sorted({self.langs[li] for li, _ in if_tables})) + ')')
         self.report.append(f'text: {len(bodies)} messages ({sum(map(len, bodies)) // 1024} KB), '
@@ -1782,13 +1815,14 @@ class Install:
 
 
 def install(out, weeks, alloc, read_lang, langs, change=None, read_opts=None, root=ROOT_DIR, itemfix_opts=None,
-            subs=None):
+            subs=None, chained=()):
     """langs: the OPTIONS page's language codes (English first). read_opts: the file options'
     reader, when Timeless is in (German's own last-minute subtitles). subs: (settings routine,
     bit), the subtitles-off setting, checked where the language copies read the schedule.
+    chained: sword.CHAINED, the messages to show in our wording (CHAINED_TEXT) under their checks.
     Returns report lines."""
     P = load(root)
-    I = Install(out, weeks, P, langs, alloc, read_lang, change, read_opts, itemfix_opts, subs)
+    I = Install(out, weeks, P, langs, alloc, read_lang, change, read_opts, itemfix_opts, subs, chained)
     I.text()
     I.font()
     I.items()

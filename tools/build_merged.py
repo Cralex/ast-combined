@@ -1696,11 +1696,12 @@ def build(W4, lows, hooked, pack):
         draw, report = MC.install(out, alloc_ws, spare, D.load(f'{ROOT}/bszelda_ast4.smc', [])[0], ROOT, OPTIONS)
         print(report)
         import newgame as NG
-        print(f'new-game options page: menu loop hook ${NG.install(out, alloc_ws, draw):06X}')
-        # the OPTIONS page on the saved-file menu, and the cartridge's language (tools/optionspage.py)
         import lang as LG
         LANGS = ['en'] + [l for l in LG.SUPPORTED if l in LG.load(ROOT)]
-        read_lang, lang_change = OPG.install(out, alloc_ws, LANGS, settings)
+        read_lang = OPG.make_read(out, alloc_ws, LANGS)
+        print(f'new-game options page: menu loop hook ${NG.install(out, alloc_ws, draw, read_lang, LANGS):06X}')
+        # the OPTIONS page on the saved-file menu, and the cartridge's language (tools/optionspage.py)
+        lang_change = OPG.install(out, alloc_ws, LANGS, settings, read_lang)
         LANG_SETUP.update(read=read_lang, langs=LANGS, change=lang_change)
         print(f"options page: languages {' '.join(LANGS)}; language read ${read_lang:06X}, change slot ${lang_change:06X}")
     else:
@@ -1941,19 +1942,20 @@ def main():
             print('cancel flute: ' + line)
         # the sword picks up items and smashes pots: settings on the OPTIONS page (tools/sword.py)
         import sword as SW
+        SW.CHAINED.clear()
         for line in SW.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT):
             print('sword: ' + line)
         # the 1/4 magic meter, a new-game option (tools/magic.py)
         import magic as MG
         import optionspage as OPG
         for line in MG.install(out, [W4] + lows, alloc_st, read, ROOT):
-            print('quarter magic: ' + line)
+            print('magic upgrade: ' + line)
         # translations, by the cartridge's language (tools/lang.py)
         if len(LANG_SETUP.get('langs', [])) > 1:
             import lang as LG
             for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs'], LANG_SETUP['change'],
                                 timeless_opts, itemfix_opts=read if P_IF is not None else None,
-                                subs=(LANG_SETUP['settings'], OPG.NOSUBS)):
+                                subs=(LANG_SETUP['settings'], OPG.NOSUBS), chained=SW.CHAINED):
                 print('languages: ' + line)
         # Maple, green Aginah, subtitles, overworld music: settings on the OPTIONS page (tools/looks.py)
         import looks as LK

@@ -1,4 +1,4 @@
-"""The 1/4 magic meter: a new-game option (options.MAGIC, QUARTER MAGIC; docs/merge-plan.md 5aj).
+"""The 1/4 magic meter: a new-game option (options.MAGIC, MAGIC UPGRADE; docs/merge-plan.md 5aj).
 
 patches/ast_l3meter.zip (w2_l2meter.ips, W3_l2meter.ips, w4_l2meter.ips, headered). Magic use
 is $7EF37D (0 full, 1 half, 2 quarter: the game's own table has the three). With the patch:
@@ -14,7 +14,8 @@ Here each site gets a gate that reads the file's options (and the week where a s
 run it elsewhere); off, the original instructions run. The patch's routines ($A2:9000-$91FF, the
 same in weeks 3 and 4 at swapped places; week 2's is the first part of the bat's) are copied with
 their save RAM addresses ($70:237D, $70:233E: the file's $37D, $33E) and the tile's address moved.
-Message 265 in week 3 comes from the patch through the text hook (sword.chain_text), English only.
+Message 265 in week 3 comes from the patch through the text hook (sword.chain_text); the other
+languages' versions are ours (tools/lang.py, CHAINED_TEXT).
 """
 import itemfix as IFX
 import options as OP
@@ -157,8 +158,8 @@ def install(out, weeks, alloc, read_opts, root):
     rep = ['hooks at ' + ' '.join(f'${x:06X}' for x in where if x)
            + f'; routines ${f_rescue:06X} ${f_bat:06X}, tile ${t:06X}']
     if MSG_WEEK in W:
-        def check(a):
-            on(a, 'out'); a.long(0xAF, IFX.WEEK); a(0xC9, MSG_WEEK, (BNE, 'out'))
+        def check(a, out):
+            on(a, out); a.long(0xAF, IFX.WEEK); a(0xC9, MSG_WEEK, (BNE, out))
         s = chain_text(out, W[MSG_WEEK], put, check, MSG, msgs[MSG_WEEK][MSG])
         rep.append(f'message {MSG} (week {MSG_WEEK}) via ${s:06X}')
     return rep

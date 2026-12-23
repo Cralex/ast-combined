@@ -25,7 +25,7 @@ These change nothing when applied to the Official ROMs. The Official set already
 | Stronger bosses | 1–4 | 2–47 | `$8D`, `$86`, `$A0` | Week 2 needs the music patch |
 | Maple (witch's assistant) | 1–4 | 372 | `$8D`, `$82` | A cartridge setting in the merged image (merge-plan 5aj) |
 | Green Aginah | all, plus a cutscene file per week | 1 (+ up to 19 KB of slideshow pictures for cutscene 3) | `$8D`; slideshow banks | A cartridge setting in the merged image, in play only: the slideshow files are not in (merge-plan 5aj) |
-| 1/4 magic meter | 2–4 | 31–265 | `$A2`, `$BC` (text), `$85` | A new-game option in the merged image, QUARTER MAGIC (merge-plan 5aj) |
+| 1/4 magic meter | 2–4 | 31–265 | `$A2`, `$BC` (text), `$85` | A new-game option in the merged image, MAGIC UPGRADE (merge-plan 5aj, 5ak) |
 | Hurricane spin | 4 | 263 | `$A4`, `$87`, `$BC` (text) | A cartridge setting in the merged image, week 4 only (merge-plan 5ai) |
 | Item fix (shovel, cape, Book of Mudora, boomerang) | 3, 4 (Official and MQ versions for week 4) | 116 / ~4,000 | `$AA`, `$AB` (chests in rooms), `$BC` (text), `$8A`, `$89` | Changes room data, so it needs its own MQ variant (which exists) |
 | Timeless (clock hidden, or last minute loops) | 1–4 | 50–300 | `$8A`, `$80`, `$A0` (HUD and timer code) | |

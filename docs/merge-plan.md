@@ -2064,7 +2064,8 @@ and a record saved before these existed has them 0, so they start off everywhere
 
 The user's choices: Maple, green Aginah, subtitles and the overworld music go on the OPTIONS
 page (changeable at will, saved outside the file); the 1/4 magic meter is a new-game option.
-The names (FIELD MUSIC, GREEN AGINAH, QUARTER MAGIC) are ours; the readme will explain them.
+The names (FIELD MUSIC, GREEN AGINAH, QUARTER MAGIC, since renamed MAGIC UPGRADE: 5ak) are ours;
+the readme will explain them.
 
 **The OPTIONS page** now has ten lines. OPTIONS takes the box's MENU title (row 8, the user's
 idea from 5ai), which the page saves and puts back with the rows below it (8-22, `$3C0` bytes
@@ -2144,6 +2145,58 @@ moves to row 21 (the clear covers row 22, the fairy's lower half there).
   locksteps 1700/1700 as before. The exit sweeps differ only where the original hangs too
   (week 1: 038) or in the usual entries (week 3: 004, 01F, 051).
 
+## 5ak. Our menu words and lines in every language; MAGIC UPGRADE (2026-12-23)
+
+The user asked for the strings still in English in the other languages, and for QUARTER MAGIC
+to be called MAGIC UPGRADE.
+
+**The pages** (`tools/uitext.py`, our wording, unofficial): the file menu's OPTIONS item, the
+OPTIONS page and the new-game page are drawn from per-language tables (one block per distinct
+content; `newgame.lang_x` picks it with the language read routine, now made before the
+new-game page by `optionspage.make_read`). The OPTIONS page draws its title, labels and ON/OFF
+with the values, so a language change on the page redraws them at once; closing it redraws the
+menu's OPTIONS item in the language (START and ERASE were already updated in the saved rows).
+Japanese keeps the English words, like its file menu (the menu font has no kana). The menu font
+gains the German patch's Ä, Ö and Ü in tiles `$3D-$3F` for every build (`lang.py` then finds
+them in the font and doesn't place the patch's copies), and `-` (`$2C`, already there). Labels
+take up to 14 cells now (column 6, the fairy at 3, values at 21):
+
+| English | Spanish | French | German |
+|---|---|---|---|
+| OPTIONS | OPCIONES | OPTIONS | OPTIONEN |
+| LANGUAGE | IDIOMA | LANGUE | SPRACHE |
+| SUBTITLES | SUBTITULOS | SOUS-TITRES | UNTERTITEL |
+| FIELD MUSIC | MUSICA CAMPO | MUSIQUE PLAINE | OBERWELTMUSIK |
+| GRAB ITEMS | TOMAR OBJETOS | SAISIR OBJETS | ITEMS GREIFEN |
+| SMASH POTS | ROMPER JARRAS | BRISER JARRES | KRÜGE BRECHEN |
+| HURRICANE | GIRO HURACAN | OURAGAN | WIRBELSTURM |
+| LAMP BURNS | LAMPARA QUEMA | LAMPE BRULE | LAMPE BRENNT |
+| MAPLE | MAPLE | MAPLE | MAPLE |
+| GREEN AGINAH | AGINAH VERDE | AGINAH VERT | GRÜNER AGINAH |
+| BACK | VOLVER | RETOUR | ZURÜCK |
+| MASTER QUEST | MASTER QUEST | MASTER QUEST | MASTER QUEST |
+| STRONGER BOSSES | JEFES DIFICILES | BOSS PLUS FORTS | STÄRKERE BOSSE |
+| TIMELESS | SIN LIMITE | SANS LIMITE | ZEITLOS |
+| EXTRA ITEMS | OBJETOS EXTRA | OBJETS EXTRA | EXTRA-ITEMS |
+| MAGIC UPGRADE | MEJORA DE MAGIA | MAGIE AMELIOREE | MAGIE-UPGRADE |
+| START (new game) | JUGAR | JOUER | START |
+| ON / OFF | SI / NO | OUI / NON | AN / AUS |
+
+**The lines** (`lang.CHAINED_TEXT`, our wording): the hurricane spin's hint (week 4, message 311)
+and the magic upgrade's reward (week 3, message 265) in Spanish, French, German and Japanese.
+`sword.chain_text` records each English replacement with its check (`sword.CHAINED`, cleared by
+`build_merged`); `lang.py`'s text stub runs the same check for the language's week and, when it
+passes, points at our line instead of the translation's. The official Spanish 265 overflows its
+first line (183 pixels), so ours breaks differently.
+
+**Checks:**
+- Messages 265 and 311 injected through the text stub in each language with the option or
+  setting on and off: on gives our line (English: the patch's), off the translation's own
+  (English: untouched), 20 of 20.
+- Screenshots, each language: the OPTIONS page, the menu after closing it, the page after Right
+  on LANGUAGE (Spanish to French: redrawn in French) and the menu after closing (JOUER, EFFACER,
+  OPTIONS); the new-game page in English, Spanish, French and German.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -2164,7 +2217,8 @@ moves to row 21 (the clear covers row 22, the fairy's lower half there).
    are under way (5af: Spanish, French, German and Japanese done); cancel flute transport is
    always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
    enemies, Maple, green Aginah, subtitles and the overworld music, cartridge settings on the
-   OPTIONS page (5ah, 5ai, 5aj); the 1/4 magic meter a new-game option (5aj). Mascots:
+   OPTIONS page (5ah, 5ai, 5aj); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
+   and lines in every language (5ak). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.
