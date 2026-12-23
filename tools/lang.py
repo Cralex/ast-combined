@@ -750,8 +750,10 @@ def item_names(rom):
 
 
 class Install:
-    def __init__(self, out, weeks, patches, langs, alloc, read_lang, change=None, read_opts=None, itemfix_opts=None):
+    def __init__(self, out, weeks, patches, langs, alloc, read_lang, change=None, read_opts=None, itemfix_opts=None,
+                 subs=None):
         self.out, self.alloc, self.read, self.change = out, alloc, read_lang, change
+        self.subs = subs                            # (settings routine, bit): the subtitles-off setting
         self.if_opts = itemfix_opts                 # the file options' reader when Item Fix is in
         self.opts = read_opts                       # the file options' reader when Timeless is in
         self.W = {W.week: W for W in weeks}
@@ -1543,8 +1545,13 @@ class Install:
                 per.setdefault(w, []).append((li, pc, lend, bc, sc))
 
         def read(a, sc, tag):                      # A = the schedule's word at X (16-bit A, X)
+            if self.subs is not None:              # subtitles off (tools/looks.py): none
+                s, bit = self.subs
+                a.long(0x22, s); a(0x29, bit, 0x00, (BEQ, f'{tag}on'), 0xA9, base & 0xFF, base >> 8, (BRA, f'{tag}x'))
+                a(f'{tag}on:')
             if sc is None:
-                return a(0xBD, 0x00, 0x85)         # LDA $8500,X
+                a(0xBD, 0x00, 0x85)                # LDA $8500,X
+                return a(f'{tag}x:')
             at, last = sc
             if last:
                 a(0x08, 0xE2, 0x20); a.long(0x22, self.opts); a(0x29, OP_TIMELESS, (BEQ, f'{tag}off'), 0x28)
@@ -1774,11 +1781,14 @@ class Install:
                                      ' '.join(f'${snes(s):06X}+{e - s + 1}' for s, e in rs[:12]))
 
 
-def install(out, weeks, alloc, read_lang, langs, change=None, read_opts=None, root=ROOT_DIR, itemfix_opts=None):
+def install(out, weeks, alloc, read_lang, langs, change=None, read_opts=None, root=ROOT_DIR, itemfix_opts=None,
+            subs=None):
     """langs: the OPTIONS page's language codes (English first). read_opts: the file options'
-    reader, when Timeless is in (German's own last-minute subtitles). Returns report lines."""
+    reader, when Timeless is in (German's own last-minute subtitles). subs: (settings routine,
+    bit), the subtitles-off setting, checked where the language copies read the schedule.
+    Returns report lines."""
     P = load(root)
-    I = Install(out, weeks, P, langs, alloc, read_lang, change, read_opts, itemfix_opts)
+    I = Install(out, weeks, P, langs, alloc, read_lang, change, read_opts, itemfix_opts, subs)
     I.text()
     I.font()
     I.items()

@@ -5,6 +5,9 @@ file at once: it opens this page, on the same screen:
 
         MASTER QUEST          OFF
         STRONGER BOSSES       OFF
+        TIMELESS              OFF
+        EXTRA ITEMS           OFF
+        QUARTER MAGIC         OFF
         START
 
 Up/Down move the fairy, Left/Right or A switch the option under it, START (or A on START)
@@ -20,10 +23,10 @@ import options as OP
 
 PAGE = 0x7EFFF3          # 0: the character row; n: this page, the fairy on item n - 1
 ITEMS = [('MASTER QUEST', OP.MQ), ('STRONGER BOSSES', OP.BOSSES), ('TIMELESS', OP.TIMELESS),
-         ('EXTRA ITEMS', OP.ITEMFIX)]
-ROW0, ROW_STEP, START_GAP = 11, 2, 1     # first item's row; START one row further down
+         ('EXTRA ITEMS', OP.ITEMFIX), ('QUARTER MAGIC', OP.MAGIC)]
+ROW0, ROW_STEP, START_GAP = 11, 2, 0     # first item's row; START (row 21) as the items
 FAIRY_COL, LABEL_COL, VALUE_COL = 5, 8, 25
-CLEAR_ROWS, CLEAR_COLS = range(10, 22), range(3, 29)
+CLEAR_ROWS, CLEAR_COLS = range(10, 23), range(3, 29)   # 22: the fairy's lower half on START
 LOOP_HOOK = 0x856C       # LDA $0021 : AND #$0010 (6 bytes) : BEQ : JMP $8610 (START)
 NEW_START = 0x8610       # START: weekswitch's new-file stub, then the file is made
 KEY_TEST = 0x8577        # the character row's direction test (tools/mascots.py)
@@ -99,7 +102,7 @@ def install(out, alloc, draw):
         for k, ch in enumerate(s):
             a(0xA9, fnt[ch] if ch != ' ' else 0); a.long(0x8F, cell(row, col + k))
 
-    def clear(org):                  # any mode: rows 10-21 blank, then 8-bit M/X
+    def clear(org):                  # any mode: rows 10-22 blank, then 8-bit M/X
         a = Asm(org)
         a(0xC2, 0x30, 0xA9, 0x00, 0x00)
         for r in CLEAR_ROWS:

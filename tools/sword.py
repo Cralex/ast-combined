@@ -232,9 +232,50 @@ def place(out, weeks, a, data, what):
     return a
 
 
+def changed_messages(r, P):
+    """{message number: the patch's version} for the messages patch P (ips()) changes in ROM r."""
+    import text as TX
+    tb = D.lorom_pc(0xBC8000)
+    fe = bytes(r[D.lorom_pc(0x9CC016):D.lorom_pc(0x9CC016) + 0x101])
+    new = bytearray(r)
+    for o, v in P.items():
+        new[o] = v
+    a0, b0 = TX.messages(bytes(r[tb:tb + 0x8000]), fe), TX.messages(bytes(new[tb:tb + 0x8000]), fe)
+    assert a0 and b0 and a0 == b0, 'the text walk'
+    return {i: bytes(new[tb + a0[i]:tb + a0[i + 1]]) for i in range(len(a0) - 1)
+            if r[tb + a0[i]:tb + a0[i + 1]] != new[tb + a0[i]:tb + a0[i + 1]]}
+
+
+def chain_text(out, W, put, check, msg_id, msg):
+    """Message msg_id (in the weeks check picks) comes from a copy of msg: a stub chained at the
+    text hook $8E:993C of week W's copy (after Item Fix's; tools/lang.py's comes after, for the
+    other languages). check(a): 8-bit A, branches to 'out' when the copy is not wanted. Returns
+    the stub's address."""
+    import itemfix as IFX
+    o = W.image_offset(D.lorom_pc(IFX.TEXT_HOOK))
+    cur = bytes(out[o:o + 7])
+    if cur == IFX.TEXT_HOOK_BYTES:
+        before = lambda a: (a(0xA9, 0x7F, 0x7F), a.long(0x8F, 0x7F1200))
+    else:
+        assert cur[0] == 0x22 and cur[4:] == b'\xea' * 3, f'text hook holds {cur.hex()}'
+        before = lambda a: a.long(0x22, int.from_bytes(cur[1:4], 'little'))
+    m = put(lambda org: msg)
+
+    def stub(org):                          # 16-bit M/X
+        a = Asm(org)
+        before(a)
+        a(0x08, 0x48, 0xE2, 0x20); check(a)
+        a(0xC2, 0x20, 0xAD, IFX.MESSAGE_ID & 0xFF, IFX.MESSAGE_ID >> 8, 0xC9, msg_id & 0xFF, msg_id >> 8, (BNE, 'out'))
+        a(0xA9, m & 0xFF, m >> 8 & 0xFF, 0x85, 0x04, 0xA9, m >> 16, 0x00, 0x85, 0x06)
+        a('out:', 0xC2, 0x20, 0x68, 0x28, 0x6B)
+        return a.done()
+    s = put(stub)
+    out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea' * 3
+    return s
+
+
 def hurricane(out, weeks, put, settings, root, S):
     import itemfix as IFX
-    import text as TX
     P = ips(root, HUR_ZIP, HUR_IPS)
     if P is None:
         return [f'{HUR_ZIP} not found: hurricane spin left out']
@@ -248,16 +289,8 @@ def hurricane(out, weeks, put, settings, root, S):
     text_bytes = {o for o in P if tb <= o < tb + 0x8000}
     only(P, (HUR_87, HUR_A4, (HUR_START[0], 13), (HUR_END[0], 4))
          + tuple((D.lorom_snes(o), 1) for o in text_bytes), 'hurricane')
-    # message 311, as the patch has it
-    fe = bytes(r[D.lorom_pc(0x9CC016):D.lorom_pc(0x9CC016) + 0x101])
-    new = bytearray(r)
-    for o, v in P.items():
-        new[o] = v
-    a0, b0 = TX.messages(bytes(r[tb:tb + 0x8000]), fe), TX.messages(bytes(new[tb:tb + 0x8000]), fe)
-    assert a0 and b0 and a0 == b0, 'hurricane: the text walk'
-    changed = [i for i in range(len(a0) - 1) if r[tb + a0[i]:tb + a0[i + 1]] != new[tb + a0[i]:tb + a0[i + 1]]]
-    assert changed == [HUR_MSG], f'hurricane: messages {changed}'
-    msg = bytes(new[tb + a0[HUR_MSG]:tb + a0[HUR_MSG + 1]])
+    msgs = changed_messages(r, P)            # message 311, as the patch has it
+    assert list(msgs) == [HUR_MSG], f'hurricane: messages {list(msgs)}'
 
     r87 = pbytes(P, *HUR_87)
     f87 = place(out, weeks, HUR_87[0], r87, 'hurricane')
@@ -288,26 +321,10 @@ def hurricane(out, weeks, put, settings, root, S):
     S.hook(W4, HUR_END[0], HUR_END[1], b'\x22' + g_end.to_bytes(3, 'little'), 'hurricane')
 
     # message 311 in week 4 with the setting on: the patch's version
-    o = W4.image_offset(D.lorom_pc(IFX.TEXT_HOOK))
-    cur = bytes(out[o:o + 7])
-    if cur == IFX.TEXT_HOOK_BYTES:
-        before = lambda a: (a(0xA9, 0x7F, 0x7F), a.long(0x8F, 0x7F1200))
-    else:
-        assert cur[0] == 0x22 and cur[4:] == b'\xea' * 3, f'hurricane: text hook holds {cur.hex()}'
-        before = lambda a: a.long(0x22, int.from_bytes(cur[1:4], 'little'))
-    m = put(lambda org: msg)
-
-    def stub(org):                          # 16-bit M/X
-        a = Asm(org)
-        before(a)
-        a(0x08, 0x48, 0xE2, 0x20); a.long(0x22, settings); a(0x29, OPG.HURRICANE, (BEQ, 'out'))
+    def check(a):
+        a.long(0x22, settings); a(0x29, OPG.HURRICANE, (BEQ, 'out'))
         a.long(0xAF, IFX.WEEK); a(0xC9, 4, (BNE, 'out'))
-        a(0xC2, 0x20, 0xAD, IFX.MESSAGE_ID & 0xFF, IFX.MESSAGE_ID >> 8, 0xC9, HUR_MSG & 0xFF, HUR_MSG >> 8, (BNE, 'out'))
-        a(0xA9, m & 0xFF, m >> 8 & 0xFF, 0x85, 0x04, 0xA9, m >> 16, 0x00, 0x85, 0x06)
-        a('out:', 0xC2, 0x20, 0x68, 0x28, 0x6B)
-        return a.done()
-    s = put(stub)
-    out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea' * 3
+    s = chain_text(out, W4, put, check, HUR_MSG, msgs[HUR_MSG])
     return [f'hurricane spin: hooks at ${HUR_START[0]:06X} ${HUR_END[0]:06X} (week 4), '
             f'$87 routine ${f87:06X}, code ${a4:06X}, message {HUR_MSG} via ${s:06X}']
 

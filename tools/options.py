@@ -20,7 +20,8 @@ MQ = 0x01               # Master Quest indoors (tools/rooms.py)
 BOSSES = 0x02           # stronger bosses (tools/bosses.py)
 TIMELESS = 0x04         # the last minute loops (tools/timeless.py)
 ITEMFIX = 0x08          # Item Fix, weeks 3-4 (tools/itemfix.py)
-NAMES = {'mq': MQ, 'bosses': BOSSES, 'timeless': TIMELESS, 'itemfix': ITEMFIX}
+MAGIC = 0x10            # the 1/4 magic meter, weeks 2-4 (tools/magic.py)
+NAMES = {'mq': MQ, 'bosses': BOSSES, 'timeless': TIMELESS, 'itemfix': ITEMFIX, 'magic': MAGIC}
 
 
 def write(a):

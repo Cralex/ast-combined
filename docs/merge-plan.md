@@ -2060,6 +2060,90 @@ and a record saved before these existed has them 0, so they start off everywhere
 - Message 311 injected: week 4 with the setting on shows the hurricane line; off, and in week 3
   with it on, the original.
 
+## 5aj. Maple, green Aginah, subtitles, overworld music, and the 1/4 magic meter (2026-12-23)
+
+The user's choices: Maple, green Aginah, subtitles and the overworld music go on the OPTIONS
+page (changeable at will, saved outside the file); the 1/4 magic meter is a new-game option.
+The names (FIELD MUSIC, GREEN AGINAH, QUARTER MAGIC) are ours; the readme will explain them.
+
+**The OPTIONS page** now has ten lines. OPTIONS takes the box's MENU title (row 8, the user's
+idea from 5ai), which the page saves and puts back with the rows below it (8-22, `$3C0` bytes
+at save RAM `$1800`). Labels move one column left (column 7, the fairy at 4) so GREEN AGINAH
+fits:
+
+        OPTIONS              row 8
+        LANGUAGE     ENGLISH row 10
+        SUBTITLES    ON      rows 12-19
+        FIELD MUSIC  ON
+        GRAB ITEMS   ON
+        SMASH POTS   ON
+        HURRICANE    OFF
+        LAMP BURNS   OFF
+        MAPLE        OFF
+        GREEN AGINAH OFF
+
+        BACK                 row 21
+
+**The record** gains `MAPLE` `$10`, `AGINAH` `$20`, `NOSUBS` `$40` and `NOMUSIC` `$80`. The last
+two mean "off" (the page shows ON when the bit is 0), so an invalid or older record keeps the
+subtitles and the music on. Every bit of the byte is now used.
+
+**The new-game page** gains QUARTER MAGIC (`options.MAGIC` `$10`) under EXTRA ITEMS; START
+moves to row 21 (the clear covers row 22, the fairy's lower half there).
+
+**The patches** (`tools/looks.py`, `tools/magic.py`):
+- *Maple* (`patches/ast_maple.zip`, one file per week): in the underworld's loading
+  (`$82:9BFC`, a `JSL` to the week's routine in `$A0`) the patch calls its routine first, which
+  in the witch's hut (entrance `$20`, `$7EF3C8` = 1) sends 192 bytes of sprite tiles to VRAM
+  `$5400`/`$5500`/`$5600`. Here each week's call goes to a gate (four `$82` copies, four gates)
+  that, with the setting on, runs a copy of the patch's routine with its DMA source moved to
+  one copy of the tiles (also the low byte its `LDA #$xx18 : STA $4301` writes into `$4302`).
+- *Green Aginah* (`patches/aginah.zip`, `aginah.ips`, one byte): sprite `$16`'s OAM properties
+  (`$8D:B2CD`, palette 6 to 5). A gate at `$8D:B7C1` (`LDA $B2B7,Y : STA $0E60,X`, where a sprite
+  is set up) gives sprite `$16` the patch's `$4B` with the setting on. The patch's cutscene
+  files (`aginah_cut1..4.ips`: the slideshows' palettes, and in week 3 19 KB of pictures) are not
+  in: the slides are packed (5f), so they would need gates in the slide programs. Later, if
+  wanted.
+- *Subtitles* (ours): the two reads of the subtitle schedule (`$B8:80A7`, `$B8:80C9`,
+  `LDA $8500,X : CMP #$9000`) get gates that give `$9000` (none) with the setting off; the first
+  wraps the languages' gate there (German, Japanese), and `lang.py`'s copies of the second
+  (French, Spanish, German, Japanese) check the setting themselves (`subs`).
+- *No overworld music* (`patches/ast_nomus11.zip`, Real Hotdog): the overworld songs' upload
+  (`$80:895F LDA #$FC : STA $00`, the low byte of its source `$9A:9EFC`) starts a byte later, so
+  they don't play. A gate picks `$FD` with FIELD MUSIC off.
+- *1/4 magic meter* (`patches/ast_l3meter.zip`, weeks 2-4): the bat's "given yet?" reads the
+  patch's flag `$7EF33E` for the level `$7EF37D` (`$85:DF87`), its gift raises the level by one
+  and sets the flag (`$85:E059`), both also written to the file in save RAM; in week 3 the
+  rescued follower (9) leaving (`$85:FCF2`) raises it too, and message 265 says so; at quarter
+  the HUD's "1/2" tile (VRAM `$77B8`) becomes "1/4", also on loading in weeks 3-4 (`$82:81B0`).
+  Here: gates at each site that read the file's options (the follower's also the week: weeks
+  3 and 4 share that `$85` copy), copies of the patch's routines with their save RAM addresses
+  (`$70:237D`, `$70:233E`) moved to ours and the tile copied, and message 265 through the text
+  hook (`sword.chain_text`, now shared with the hurricane's message 311). English only: other
+  languages show their own line.
+
+**Checks:**
+- Maple, Aginah and music, by warping from play (the sweep's way) to the hut (entrance `$20`)
+  with `$7EF3C8` = 1 and to an entrance with sprite `$16` (`$19` in week 4, `$1F` week 1, `$00`
+  week 3), then walking out: VRAM `$5400-$56FF`, sprite `$16`'s `$0E60` and `$00` at the
+  overworld upload. In weeks 1, 3 and 4, setting off: the same as the unpatched original
+  (`$4D`, `$FC`, the original tiles); all on: the same as the original with the three patches
+  (`$4B`, `$FD`, Maple's tiles).
+- Subtitles (week 4 from minute 6, 70 seconds): off, the line stays blank in all five
+  languages; on, English, French and German show their six cards as before.
+- 1/4 magic, the gates called from play (week 4 image, the week set as needed): option on, the
+  bat's test returns the flag, its gift takes the level 0 to 1 and 1 to 2 (flag and save RAM
+  written, the patch's "1/4" tile in VRAM at 2), the follower 9 in week 3 takes 1 to 2 (not in
+  week 4, not another follower), the HUD gate sends the tile at 2 only; option off, the
+  original instructions in every case. Message 265 injected: the patch's line in week 3 with
+  the option on; otherwise the original.
+- The pages: OPTIONS shows the ten lines; Right on SUBTITLES stores `43`, A on FIELD MUSIC `C3`,
+  then MAPLE and GREEN AGINAH `F3`; START closes it and MENU is back. The new-game page shows
+  QUARTER MAGIC and START on row 21; B goes back to the character row.
+- English regression: rooms 144/144 in weeks 1-3; the week 4 lockstep and both Item Fix
+  locksteps 1700/1700 as before. The exit sweeps differ only where the original hangs too
+  (week 1: 038) or in the usual entries (week 3: 004, 01F, 051).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -2079,7 +2163,8 @@ and a record saved before these existed has them 0, so they start off everywhere
    5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
    are under way (5af: Spanish, French, German and Japanese done); cancel flute transport is
    always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
-   enemies, cartridge settings on the OPTIONS page (5ah, 5ai). Mascots:
+   enemies, Maple, green Aginah, subtitles and the overworld music, cartridge settings on the
+   OPTIONS page (5ah, 5ai, 5aj); the 1/4 magic meter a new-game option (5aj). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

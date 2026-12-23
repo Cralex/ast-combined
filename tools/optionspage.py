@@ -10,14 +10,18 @@ Up/Down move the fairy over the three (wrapping); START on START or ERASE goes o
 (tools/weekswitch.py's menu stub, the week select with Select held); START on OPTIONS opens
 the page in the menu box:
 
-        OPTIONS
-        LANGUAGE   ENGLISH
-        GRAB ITEMS ON
-        SMASH POTS ON
-        HURRICANE  OFF
-        LAMP BURNS OFF
+        OPTIONS              row 8, in place of the box's MENU title
+        LANGUAGE     ENGLISH row 10
+        SUBTITLES    ON      rows 12-19
+        FIELD MUSIC  ON
+        GRAB ITEMS   ON
+        SMASH POTS   ON
+        HURRICANE    OFF
+        LAMP BURNS   OFF
+        MAPLE        OFF
+        GREEN AGINAH OFF
 
-        BACK
+        BACK                 row 21
 
 Up/Down move the fairy (wrapping); Left/Right or A change the line under it; B, START or A on
 BACK go back to the menu. The menu rows are saved in save RAM while the page is open and put
@@ -31,9 +35,11 @@ A change calls the routine at CHANGE (an RTL until tools/lang.py puts its JML th
 
 Every setting on this page belongs to the cartridge in the same way. The others are bits in
 SETTINGS = 'C' 'S' bits ~bits  ($1E18); anything else reads as DEFAULT (the sword's grab and
-pots on, the others off; a record saved before a bit existed has it 0, off). Game code reads
+pots on, the others 0; a record saved before a bit existed has it 0). SUBTITLES and FIELD
+MUSIC show ON when their bit is 0 (the bits mean "off"), so they start on. Game code reads
 them with the routine settings_stub makes (JSL; A low byte = the bits; P kept; with 16-bit A
-the high byte is 0). They take effect at once (tools/sword.py reads them where they act).
+the high byte is 0). They take effect at once (tools/sword.py and tools/looks.py read them
+where they act).
 """
 from weekswitch import Asm, BEQ, BNE, BPL, BRA, BCS, JMP, SRAM
 import newgame as NG
@@ -44,22 +50,28 @@ GRAB = 0x01              # the sword picks up items (tools/sword.py)
 POTS = 0x02              # the sword smashes pots, from the second sword on (tools/sword.py)
 HURRICANE = 0x04         # the hurricane spin, week 4, with the Master Sword (tools/sword.py)
 LAMP = 0x08              # the lamp's flame burns enemies (tools/sword.py)
+MAPLE = 0x10             # Maple as the witch's assistant (tools/looks.py)
+AGINAH = 0x20            # Aginah in green (tools/looks.py)
+NOSUBS = 0x40            # no broadcast subtitles (tools/looks.py)
+NOMUSIC = 0x80           # no overworld music (tools/looks.py)
 DEFAULT = GRAB | POTS
-TOGGLES = (('GRAB ITEMS', GRAB), ('SMASH POTS', POTS), ('HURRICANE', HURRICANE), ('LAMP BURNS', LAMP))
+TOGGLES = (('SUBTITLES', NOSUBS, True), ('FIELD MUSIC', NOMUSIC, True),     # (label, bit, ON when 0)
+           ('GRAB ITEMS', GRAB, False), ('SMASH POTS', POTS, False), ('HURRICANE', HURRICANE, False),
+           ('LAMP BURNS', LAMP, False), ('MAPLE', MAPLE, False), ('GREEN AGINAH', AGINAH, False))
 STATE = 0x7EFFF5         # 0: the menu; n: the page, fairy on its line n (LANGUAGE, the TOGGLES, BACK)
 CURSOR = 0x7EFFFF        # the menu's cursor (0 START, 1 ERASE; 2 OPTIONS added here)
-BACKUP = SRAM + 0x1800   # rows 10-22 while the page is open ($340 bytes)
-PAGE_ROWS = range(10, 23)          # the box's rows (22: the lower half of the fairy on OPTIONS)
+BACKUP = SRAM + 0x1800   # rows 8-22 while the page is open ($3C0 bytes, to $1BBF)
+PAGE_ROWS = range(8, 23)           # the box's rows (8: MENU; 22: the lower half of the fairy on OPTIONS)
 ITEM_ROWS = (17, 19, 21)             # START, ERASE, OPTIONS
 TEXT_COL, CURSOR_COL = 16, 13
 DRAW_ERASE = 0x8950      # 8 x (LDA #t : STA $7F0520+2k): ERASE on row 20
 INIT_END = 0x8998        # LDA #$00 : STA $7EFFFF (6 bytes): the cursor on START
 KEYS = 0x89A1            # LDA $0021 : AND #$0010 : BEQ : JMP $8A40 (11 bytes, 16-bit M/X)
 LOOP, START = 0x899E, 0x8A40
-TITLE_ROW, LANG_ROW, BACK_ROW = 11, 13, 20
-TOGGLE_ROWS = (15, 16, 17, 18)
+TITLE_ROW, LANG_ROW, BACK_ROW = 8, 10, 21
+TOGGLE_ROWS = tuple(range(12, 20))
 LINES = (LANG_ROW,) + TOGGLE_ROWS + (BACK_ROW,)
-LABEL_COL, VALUE_COL, FAIRY_COL = 8, 20, 5
+LABEL_COL, VALUE_COL, FAIRY_COL = 7, 20, 4
 TILDE, CEDILLA = 0x3B, 0x3C          # menu tiles (blank in the original)
 
 
@@ -208,10 +220,10 @@ def install(out, alloc, langs, settings):
         for k, row in enumerate((LANG_ROW - 1, LANG_ROW, LANG_ROW + 1)):
             for i in range(8):
                 a.long(0xBF, names + 8 * k + i); a.long(0x8F, cell(row, VALUE_COL + i))
-        for (label, bit), row in zip(TOGGLES, TOGGLE_ROWS):
+        for (label, bit, inv), row in zip(TOGGLES, TOGGLE_ROWS):
             a.long(0x22, settings); a(0x29, bit, (BEQ, f'off{row}'))
-            text(a, row, VALUE_COL, 'ON '); a((BRA, f'v{row}'))
-            a(f'off{row}:'); text(a, row, VALUE_COL, 'OFF')
+            text(a, row, VALUE_COL, 'OFF' if inv else 'ON '); a((BRA, f'v{row}'))
+            a(f'off{row}:'); text(a, row, VALUE_COL, 'ON ' if inv else 'OFF')
             a(f'v{row}:')
         a.long(0xAF, STATE); a(0x3A)
         fairy(a, LINES, FAIRY_COL, page_cells)
@@ -245,7 +257,8 @@ def install(out, alloc, langs, settings):
         a(0xE2, 0x10)
         text(a, TITLE_ROW, 12, 'OPTIONS')
         text(a, LANG_ROW, LABEL_COL, 'LANGUAGE')
-        for (label, bit), row in zip(TOGGLES, TOGGLE_ROWS):
+        for (label, bit, inv), row in zip(TOGGLES, TOGGLE_ROWS):
+            assert LABEL_COL + len(label) < VALUE_COL, label
             text(a, row, LABEL_COL, label)
         text(a, BACK_ROW, LABEL_COL, 'BACK')
         a(0xA9, 0x01); a.long(0x8F, STATE)
@@ -267,7 +280,7 @@ def install(out, alloc, langs, settings):
         a('chg:'); write(a); a.long(0x22, change); a(0xE2, 0x30, (JMP, 'redraw'))
         a('tog:', 0xC9, last, (BNE, 'tg'), (JMP, 'loop'))                # Left/Right on BACK
         a('tg:'); a.long(0x22, settings); a(0x48)
-        for k, (label, bit) in enumerate(TOGGLES):
+        for k, (label, bit, inv) in enumerate(TOGGLES):
             a.long(0xAF, STATE); a(0xC9, 2 + k, (BNE, f'tn{k}'), 0x68, 0x49, bit, (JMP, 'tw'))
             a(f'tn{k}:')
         a(0x68)

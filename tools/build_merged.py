@@ -1943,12 +1943,22 @@ def main():
         import sword as SW
         for line in SW.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT):
             print('sword: ' + line)
+        # the 1/4 magic meter, a new-game option (tools/magic.py)
+        import magic as MG
+        import optionspage as OPG
+        for line in MG.install(out, [W4] + lows, alloc_st, read, ROOT):
+            print('quarter magic: ' + line)
         # translations, by the cartridge's language (tools/lang.py)
         if len(LANG_SETUP.get('langs', [])) > 1:
             import lang as LG
             for line in LG.install(out, [W4] + lows, alloc_st, LANG_SETUP['read'], LANG_SETUP['langs'], LANG_SETUP['change'],
-                                timeless_opts, itemfix_opts=read if P_IF is not None else None):
+                                timeless_opts, itemfix_opts=read if P_IF is not None else None,
+                                subs=(LANG_SETUP['settings'], OPG.NOSUBS)):
                 print('languages: ' + line)
+        # Maple, green Aginah, subtitles, overworld music: settings on the OPTIONS page (tools/looks.py)
+        import looks as LK
+        for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT):
+            print('looks: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:
