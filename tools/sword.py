@@ -1,6 +1,7 @@
-"""The sword picks up items, and smashes pots: cartridge settings on the OPTIONS page
-(optionspage.GRAB, optionspage.POTS; docs/merge-plan.md 5ah). Both read the setting where
-they act, so a change takes effect at once; with a setting off, the original code runs.
+"""The sword picks up items and smashes pots, the hurricane spin, the lamp burns enemies:
+cartridge settings on the OPTIONS page (optionspage.GRAB, POTS, HURRICANE, LAMP;
+docs/merge-plan.md 5ah, 5ai). Each reads its setting where it acts, so a change takes effect
+at once; with a setting off, the original code runs.
 
 - Grab items (patches/ast_grab_items.zip, ast_grab_items.ips, one file for all weeks,
   headered): the routine at $86:E95B that ends a sprite's hitbox (ADC #0 : STA $09 : RTS)
@@ -12,9 +13,24 @@ they act, so a change takes effect at once; with a setting off, the original cod
   CMP #$4040 : BNE) jump to the patch's code ($9D:F790-$F7F8), which lets the sword's tiles
   (from the second sword on) break pots as the hammer does. It jumps back into $81, so one
   copy per $81 copy (return addresses moved).
+- Hurricane spin (patches/ast_hurricane.zip, w4_hurricane.ips, week 4 only, headered): holding B
+  (alone) through a spin attack with the Master Sword ($7EF359 = 4) and enough magic spins on.
+  Two sites in the spin's end ($87:A839, where the spin starts over, and $87:A88A, where it
+  ends) call its routines ($87:F7D0 in bank $87; $A4:F030 and $A4:F0C0), with a flag at
+  $7F5008. Here the $87 routine goes at its own address in week 4's $87 (shared with week 3), the
+  $A4 code anywhere (its JMPs moved), and both sites' gates need the setting and week 4; off,
+  the flag is cleared and the original instructions run. Its new line in message 311 (the
+  Master Sword: "Hold B while spinning for the hurricane.") replaces the original when the
+  setting is on, in week 4, through the text hook at $8E:993C (chained after Item Fix's).
+- Lamp burns enemies (patches/ast_lamp_burnsEnemies.zip, one file for all weeks, headered):
+  the lamp flame's entry in the ancilla handler table ($88:83E7: $E638) points to a routine
+  that sets the flame up as the fire rod's flame ($0C54,X = 1, then the fire rod's handler
+  $88:86EC). Here the entry points to a gate at the patch's $88:F516 (one copy, all weeks).
 """
 import os
 import zipfile
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 import dis65816 as D
 import optionspage as OPG
@@ -31,6 +47,17 @@ POTS_SITES = ((0x81DB91, bytes.fromhex('ad0103290200f0f1'), bytes.fromhex('5c90f
 POTS_CODE = (0x9DF790, 105)
 POTS_ENTRIES = (0x00, 0x30)                                         # $F790, $F7C0
 POTS_BACK = (0x81DB8A, 0x81DB99, 0x81DBD5, 0x81DBEA)                # where its JMLs go
+HUR_ZIP, HUR_IPS = 'patches/ast_hurricane.zip', 'w4_hurricane.ips'
+HUR_START = (0x87A839, bytes.fromhex('64672257e28720beb7a903855d'))   # STZ $67 : JSL $87E257 : JSR $B7BE : LDA #3 : STA $5D
+HUR_END = (0x87A88A, bytes.fromhex('a900855d'))                    # LDA #0 : STA $5D
+HUR_87 = (0x87F7D0, 33)
+HUR_A4 = (0xA4F030, 192)                                           # entries $F030 (end), $F0C0 (start)
+HUR_JMPS = (0xF0E2, 0xF0A3, 0xF099)
+HUR_FLAG = 0x7F5008
+HUR_MSG = 311
+LAMP_ZIP, LAMP_IPS = 'patches/ast_lamp_burnsEnemies.zip', 'ast_lampburnsEnemies.ips'
+LAMP_ENTRY, LAMP_OLD = 0x8883E7, 0xE638
+LAMP_CODE = (0x88F516, 12)                                         # JSR $EFC5 : LDA #1 : STA $0C54,X : JSR $86EC : RTS
 
 
 def ips(root, zp, name):
@@ -179,4 +206,133 @@ def install(out, weeks, alloc, settings, root):
                     where.append(x)
         rep.append('pot smashing: hooks at ' + ' '.join(f'${x:06X}' for x in where) + '; code '
                    + ' '.join(f'${c:06X}' for _, _, c in copies.values()))
+    rep += hurricane(out, weeks, put, settings, root, S)
+    rep += lamp(out, weeks, settings, root, S)
     return rep
+
+
+def place(out, weeks, a, data, what):
+    """Code that must run in its bank, at the patch's own address a in week 4's copy (the
+    Item Fix way): the image must still hold week 4's $FF filler there, never read in the
+    logs of the weeks that use this copy."""
+    import glob
+    W4 = next(W for W in weeks if W.week == 4)
+    p = D.lorom_pc(a)
+    o = W4.image_offset(p)
+    n = len(data)
+    if bytes(out[o:o + n]) != b'\xff' * n or bytes(W4.rom[p:p + n]) != b'\xff' * n:
+        raise SystemExit(f'{what}: ${a:06X} is not free in the image')
+    for W in weeks:
+        if W.image_offset(p) != o:
+            continue
+        cdl = D.load(f'{ROOT_DIR}/bszelda_ast{W.week}.smc', sorted(glob.glob(f'{ROOT_DIR}/cdl/week{W.week}*.cdl')))[1]
+        if any(cdl[p:p + n]):
+            raise SystemExit(f'{what}: ${a:06X} is read in week {W.week}')
+    out[o:o + n] = data
+    return a
+
+
+def hurricane(out, weeks, put, settings, root, S):
+    import itemfix as IFX
+    import text as TX
+    P = ips(root, HUR_ZIP, HUR_IPS)
+    if P is None:
+        return [f'{HUR_ZIP} not found: hurricane spin left out']
+    W4 = next(W for W in weeks if W.week == 4)
+    r = W4.rom
+    new_start = bytes.fromhex('20d0f7eaeaea20beb722c0f0a4')
+    assert pbytes(P, HUR_START[0], 13) == new_start and pbytes(P, HUR_END[0], 4) == bytes.fromhex('2230f0a4')
+    for a, old in (HUR_START, HUR_END):
+        assert r[D.lorom_pc(a):D.lorom_pc(a) + len(old)] == old, f'hurricane: ${a:06X}'
+    tb = D.lorom_pc(0xBC8000)
+    text_bytes = {o for o in P if tb <= o < tb + 0x8000}
+    only(P, (HUR_87, HUR_A4, (HUR_START[0], 13), (HUR_END[0], 4))
+         + tuple((D.lorom_snes(o), 1) for o in text_bytes), 'hurricane')
+    # message 311, as the patch has it
+    fe = bytes(r[D.lorom_pc(0x9CC016):D.lorom_pc(0x9CC016) + 0x101])
+    new = bytearray(r)
+    for o, v in P.items():
+        new[o] = v
+    a0, b0 = TX.messages(bytes(r[tb:tb + 0x8000]), fe), TX.messages(bytes(new[tb:tb + 0x8000]), fe)
+    assert a0 and b0 and a0 == b0, 'hurricane: the text walk'
+    changed = [i for i in range(len(a0) - 1) if r[tb + a0[i]:tb + a0[i + 1]] != new[tb + a0[i]:tb + a0[i + 1]]]
+    assert changed == [HUR_MSG], f'hurricane: messages {changed}'
+    msg = bytes(new[tb + a0[HUR_MSG]:tb + a0[HUR_MSG + 1]])
+
+    r87 = pbytes(P, *HUR_87)
+    f87 = place(out, weeks, HUR_87[0], r87, 'hurricane')
+    body = pbytes(P, *HUR_A4)
+
+    def a4code(org):
+        b = bytearray(body)
+        for t in HUR_JMPS:
+            old = b'\x4c' + t.to_bytes(2, 'little')
+            assert b.count(old) == 1
+            i = b.index(old); b[i + 1:i + 3] = ((org + t - (HUR_A4[0] & 0xFFFF)) & 0xFFFF).to_bytes(2, 'little')
+        return bytes(b)
+    a4 = put(a4code)
+
+    def gate(entry, off):                   # JSL from a site, 8-bit A
+        def make(org):
+            a = Asm(org)
+            a.long(0x22, settings); a(0x29, OPG.HURRICANE, (BEQ, 'off'))
+            a.long(0xAF, IFX.WEEK); a(0xC9, 4, (BNE, 'off'))
+            a.long(0x5C, a4 + entry)
+            a('off:'); off(a); a(0x6B)
+            return a.done()
+        return put(make)
+    g_end = gate(0x00, lambda a: (a(0xA9, 0x00), a.long(0x8F, HUR_FLAG), a(0x85, 0x5D)))
+    g_start = gate(0x90, lambda a: a(0xA9, 0x03, 0x85, 0x5D))
+    S.hook(W4, HUR_START[0], HUR_START[1], b'\x20' + (f87 & 0xFFFF).to_bytes(2, 'little') + new_start[3:9]
+           + b'\x22' + g_start.to_bytes(3, 'little'), 'hurricane')
+    S.hook(W4, HUR_END[0], HUR_END[1], b'\x22' + g_end.to_bytes(3, 'little'), 'hurricane')
+
+    # message 311 in week 4 with the setting on: the patch's version
+    o = W4.image_offset(D.lorom_pc(IFX.TEXT_HOOK))
+    cur = bytes(out[o:o + 7])
+    if cur == IFX.TEXT_HOOK_BYTES:
+        before = lambda a: (a(0xA9, 0x7F, 0x7F), a.long(0x8F, 0x7F1200))
+    else:
+        assert cur[0] == 0x22 and cur[4:] == b'\xea' * 3, f'hurricane: text hook holds {cur.hex()}'
+        before = lambda a: a.long(0x22, int.from_bytes(cur[1:4], 'little'))
+    m = put(lambda org: msg)
+
+    def stub(org):                          # 16-bit M/X
+        a = Asm(org)
+        before(a)
+        a(0x08, 0x48, 0xE2, 0x20); a.long(0x22, settings); a(0x29, OPG.HURRICANE, (BEQ, 'out'))
+        a.long(0xAF, IFX.WEEK); a(0xC9, 4, (BNE, 'out'))
+        a(0xC2, 0x20, 0xAD, IFX.MESSAGE_ID & 0xFF, IFX.MESSAGE_ID >> 8, 0xC9, HUR_MSG & 0xFF, HUR_MSG >> 8, (BNE, 'out'))
+        a(0xA9, m & 0xFF, m >> 8 & 0xFF, 0x85, 0x04, 0xA9, m >> 16, 0x00, 0x85, 0x06)
+        a('out:', 0xC2, 0x20, 0x68, 0x28, 0x6B)
+        return a.done()
+    s = put(stub)
+    out[o:o + 7] = b'\x22' + s.to_bytes(3, 'little') + b'\xea' * 3
+    return [f'hurricane spin: hooks at ${HUR_START[0]:06X} ${HUR_END[0]:06X} (week 4), '
+            f'$87 routine ${f87:06X}, code ${a4:06X}, message {HUR_MSG} via ${s:06X}']
+
+
+def lamp(out, weeks, settings, root, S):
+    P = ips(root, LAMP_ZIP, LAMP_IPS)
+    if P is None:
+        return [f'{LAMP_ZIP} not found: lamp burns enemies left out']
+    only(P, (LAMP_CODE, (LAMP_ENTRY, 2)), 'lamp')
+    assert pbytes(P, LAMP_ENTRY, 2) == (LAMP_CODE[0] & 0xFFFF).to_bytes(2, 'little')
+    body = pbytes(P, *LAMP_CODE)
+    assert body == bytes.fromhex('20c5efa9019d540c20ec8660')
+    old = LAMP_OLD.to_bytes(2, 'little')
+    for W in weeks:
+        p = D.lorom_pc(LAMP_ENTRY)
+        assert W.rom[p:p + 2] == old, f'lamp: week {W.week}'
+        q = D.lorom_pc(0x880000 | LAMP_OLD)
+        assert W.rom[q:q + 3] == body[:3], f'lamp: week {W.week}: $88:{LAMP_OLD:04X}'
+
+    def make(org):                          # from the handler table (JMP ($0000)), 8-bit A, X = the ancilla
+        a = Asm(org)
+        a.long(0x22, settings); a(0x29, OPG.LAMP, (BNE, 'on'))
+        a(0x4C, LAMP_OLD & 0xFF, LAMP_OLD >> 8)
+        a('on:', body)
+        return a.done()
+    g = place(out, weeks, LAMP_CODE[0], make(LAMP_CODE[0]), 'lamp')
+    where = [S.hook(W, LAMP_ENTRY, old, (g & 0xFFFF).to_bytes(2, 'little'), 'lamp') for W in weeks]
+    return [f'lamp burns enemies: handler entry ' + ' '.join(f'${x:06X}' for x in where if x) + f' -> ${g:06X}']

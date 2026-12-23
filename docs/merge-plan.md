@@ -1999,6 +1999,67 @@ once.
   without its properties, or a held B that starts a spin charge, is never taken: the patch's own
   limits, the same in the patched original.)
 
+## 5ai. Cartridge settings: hurricane spin and lamp burns enemies (2026-12-22)
+
+The user's choices: both on the OPTIONS page, changeable at will (nothing in the file depends on
+them: the hurricane spin needs only the Master Sword, no item or flag), both off by default (the
+wishlist). The names HURRICANE and LAMP BURNS are ours; the readme will explain them.
+
+**The page** now has six lines; the four settings sit on consecutive rows (15-18), BACK on 20:
+
+        OPTIONS
+        LANGUAGE    ENGLISH
+        GRAB ITEMS  ON
+        SMASH POTS  ON
+        HURRICANE   OFF
+        LAMP BURNS  OFF
+
+        BACK
+
+Room for more lines (the user's idea, 2026-12-22): draw OPTIONS in place of the box's MENU
+title, which frees row 11 and lets the lines move up.
+
+**The record** gains `HURRICANE` 4 and `LAMP` 8. `DEFAULT` (an invalid record) stays GRAB+POTS,
+and a record saved before these existed has them 0, so they start off everywhere.
+
+**The patches** (`tools/sword.py`):
+- *Hurricane spin* (`patches/ast_hurricane.zip`, `w4_hurricane.ips`, week 4 only, by Conn):
+  holding B alone through a spin attack, with the Master Sword (`$7EF359` = 4) and enough magic
+  (`$7EF370`, cost from the magic table by `$7EF37D`), keeps Link spinning; not while swimming
+  or in recoil. Its sites: `$87:A839` (where a spin starts: `JSR $F7D0` and `JSL $A4F0C0` in
+  place of `STZ $67 : JSL $87E257` and `LDA #3 : STA $5D`) and `$87:A88A` (where it ends:
+  `JSL $A4F030` for `LDA #0 : STA $5D`), with a flag at `$7F5008`. Here: the `$87` routine at
+  its own address in week 4's `$87` (still `$FF` in the image and never read in the logs of
+  weeks 3 and 4, which share that copy: the build's free-space pool counts short `$FF` runs as
+  used), the `$A4` code in allocated space (its three `JMP`s moved), and gates at both sites
+  that need the setting and week 4; otherwise the end clears the flag and both run the original
+  instructions. Week 3 uses the same `$87` copy, so the week test keeps it out there; weeks 1-2
+  have their own copy, unchanged.
+- *Its message:* the patch rewrites message 311 (the Master Sword: "...All of its power is
+  flowing through you." becomes "...Hold B while spinning for the hurricane."). Here it is a
+  copy, chosen at the text hook `$8E:993C` (chained after Item Fix's, before the languages')
+  when the setting is on, in week 4. Other languages show their own (original) line.
+- *Lamp burns enemies* (`patches/ast_lamp_burnsEnemies.zip`, one file for all weeks, by Conn):
+  the lamp's second ancilla (`$2F`, spawned by the lamp with `$1A`) has its handler entry
+  (`$88:83E7`, `$E638`) pointed at a routine that runs the fire rod's flame handler (`$88:86EC`)
+  with `$0C54,X` = 1, so the flame burns enemies. Here: the entry points to a gate at the
+  patch's own `$88:F516` (one `$88` copy for all weeks; same checks as above for all four
+  weeks), which runs the original handler (`JMP $E638`) when the setting is off.
+
+**Checks:**
+- The page: the six lines; Right on HURRICANE stores `07` (from the default), A on LAMP BURNS
+  `0F`, Left on it `07`; Down from BACK wraps to LANGUAGE; START closes it.
+- Lamp (Link given the lamp and magic, Y, a blue soldier spawned on the flame and kept there):
+  week 1 burns with the setting on, as with the patched original; unharmed with it off, as
+  with the unpatched original; week 4 the same against week 4's originals. (A soldier spawned
+  before the flame can attack Link and stop the lamp: timing, the same with any setting.)
+- Hurricane (week 4 sanctuary, Master Sword and magic `$80` given, B held 80 frames, released,
+  then held again): on, frame for frame the patched original (the spin goes on, `$10` magic a
+  turn); off, frame for frame the unpatched original (one spin). Week 3 with the setting on:
+  one spin.
+- Message 311 injected: week 4 with the setting on shows the hurricane line; off, and in week 3
+  with it on, the original.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -2017,8 +2078,8 @@ once.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
    5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
    are under way (5af: Spanish, French, German and Japanese done); cancel flute transport is
-   always on (5ag); the sword grabs items and smashes pots, cartridge settings on the OPTIONS
-   page (5ah). Mascots:
+   always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
+   enemies, cartridge settings on the OPTIONS page (5ah, 5ai). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

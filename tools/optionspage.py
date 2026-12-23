@@ -14,6 +14,9 @@ the page in the menu box:
         LANGUAGE   ENGLISH
         GRAB ITEMS ON
         SMASH POTS ON
+        HURRICANE  OFF
+        LAMP BURNS OFF
+
         BACK
 
 Up/Down move the fairy (wrapping); Left/Right or A change the line under it; B, START or A on
@@ -27,7 +30,8 @@ with the routine read_stub installs (JSL; A low byte = the language; P kept).
 A change calls the routine at CHANGE (an RTL until tools/lang.py puts its JML there).
 
 Every setting on this page belongs to the cartridge in the same way. The others are bits in
-SETTINGS = 'C' 'S' bits ~bits  ($1E18); anything else reads as DEFAULT (all on). Game code reads
+SETTINGS = 'C' 'S' bits ~bits  ($1E18); anything else reads as DEFAULT (the sword's grab and
+pots on, the others off; a record saved before a bit existed has it 0, off). Game code reads
 them with the routine settings_stub makes (JSL; A low byte = the bits; P kept; with 16-bit A
 the high byte is 0). They take effect at once (tools/sword.py reads them where they act).
 """
@@ -38,8 +42,10 @@ LANG = SRAM + 0x1E14
 SETTINGS = SRAM + 0x1E18
 GRAB = 0x01              # the sword picks up items (tools/sword.py)
 POTS = 0x02              # the sword smashes pots, from the second sword on (tools/sword.py)
+HURRICANE = 0x04         # the hurricane spin, week 4, with the Master Sword (tools/sword.py)
+LAMP = 0x08              # the lamp's flame burns enemies (tools/sword.py)
 DEFAULT = GRAB | POTS
-TOGGLES = (('GRAB ITEMS', GRAB), ('SMASH POTS', POTS))
+TOGGLES = (('GRAB ITEMS', GRAB), ('SMASH POTS', POTS), ('HURRICANE', HURRICANE), ('LAMP BURNS', LAMP))
 STATE = 0x7EFFF5         # 0: the menu; n: the page, fairy on its line n (LANGUAGE, the TOGGLES, BACK)
 CURSOR = 0x7EFFFF        # the menu's cursor (0 START, 1 ERASE; 2 OPTIONS added here)
 BACKUP = SRAM + 0x1800   # rows 10-22 while the page is open ($340 bytes)
@@ -50,8 +56,8 @@ DRAW_ERASE = 0x8950      # 8 x (LDA #t : STA $7F0520+2k): ERASE on row 20
 INIT_END = 0x8998        # LDA #$00 : STA $7EFFFF (6 bytes): the cursor on START
 KEYS = 0x89A1            # LDA $0021 : AND #$0010 : BEQ : JMP $8A40 (11 bytes, 16-bit M/X)
 LOOP, START = 0x899E, 0x8A40
-TITLE_ROW, LANG_ROW, BACK_ROW = 11, 13, 19
-TOGGLE_ROWS = (15, 17)
+TITLE_ROW, LANG_ROW, BACK_ROW = 11, 13, 20
+TOGGLE_ROWS = (15, 16, 17, 18)
 LINES = (LANG_ROW,) + TOGGLE_ROWS + (BACK_ROW,)
 LABEL_COL, VALUE_COL, FAIRY_COL = 8, 20, 5
 TILDE, CEDILLA = 0x3B, 0x3C          # menu tiles (blank in the original)

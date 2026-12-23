@@ -20,13 +20,13 @@ These change nothing when applied to the Official ROMs. The Official set already
 |---|---|---|---|---|
 | Cancel flute transport | 1–4 (one file per week) | ~200 | `$86` (new code in free space), `$8A` (hook) | The French translation already contains it. Always on in the merged image (merge-plan 5ag) |
 | Grab items with sword | all (one file) | 121 | `$86` | A cartridge setting in the merged image (merge-plan 5ah) |
-| Lamp burns enemies | all | 14 | `$88` | |
+| Lamp burns enemies | all | 14 | `$88` | A cartridge setting in the merged image (merge-plan 5ai) |
 | Pot smashing (L2+ sword) | all | 112 | `$9D`, `$81` | A cartridge setting in the merged image (merge-plan 5ah) |
 | Stronger bosses | 1–4 | 2–47 | `$8D`, `$86`, `$A0` | Week 2 needs the music patch |
 | Maple (witch's assistant) | 1–4 | 372 | `$8D`, `$82` | |
 | Green Aginah | all, plus a cutscene file per week | 1 (+ up to 19 KB of slideshow pictures for cutscene 3) | `$8D`; slideshow banks | |
 | 1/4 magic meter | 2–4 | 31–265 | `$A2`, `$BC` (text), `$85` | |
-| Hurricane spin | 4 | 263 | `$A4`, `$87`, `$BC` (text) | |
+| Hurricane spin | 4 | 263 | `$A4`, `$87`, `$BC` (text) | A cartridge setting in the merged image, week 4 only (merge-plan 5ai) |
 | Item fix (shovel, cape, Book of Mudora, boomerang) | 3, 4 (Official and MQ versions for week 4) | 116 / ~4,000 | `$AA`, `$AB` (chests in rooms), `$BC` (text), `$8A`, `$89` | Changes room data, so it needs its own MQ variant (which exists) |
 | Timeless (clock hidden, or last minute loops) | 1–4 | 50–300 | `$8A`, `$80`, `$A0` (HUD and timer code) | |
 | No overworld music | all | 1 | `$80` | |
