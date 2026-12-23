@@ -1685,6 +1685,11 @@ def build(W4, lows, hooked, pack):
           + (f'; always boots week {BOOT}' if BOOT else f'; new game: week {default}'))
     # eight player characters, chosen on the new-game menu (tools/mascots.py)
     spare = [w for w in range(0x3F, 0, -1) if w not in taken]
+    # the cartridge's settings (the OPTIONS page; tools/optionspage.py), read by tools/sword.py
+    import optionspage as OPG
+    fo, settings = alloc_ws(len(OPG.settings_stub(0x808000)))
+    out[fo:fo + len(OPG.settings_stub(settings))] = OPG.settings_stub(settings)
+    LANG_SETUP['settings'] = settings
     if MC.available(ROOT):
         if len(spare) < MC.NEW_SHEETS:
             sys.exit(f'mascots: {MC.NEW_SHEETS} free windows needed, {len(spare)} left')
@@ -1693,10 +1698,9 @@ def build(W4, lows, hooked, pack):
         import newgame as NG
         print(f'new-game options page: menu loop hook ${NG.install(out, alloc_ws, draw):06X}')
         # the OPTIONS page on the saved-file menu, and the cartridge's language (tools/optionspage.py)
-        import optionspage as OPG
         import lang as LG
         LANGS = ['en'] + [l for l in LG.SUPPORTED if l in LG.load(ROOT)]
-        read_lang, lang_change = OPG.install(out, alloc_ws, LANGS)
+        read_lang, lang_change = OPG.install(out, alloc_ws, LANGS, settings)
         LANG_SETUP.update(read=read_lang, langs=LANGS, change=lang_change)
         print(f"options page: languages {' '.join(LANGS)}; language read ${read_lang:06X}, change slot ${lang_change:06X}")
     else:
@@ -1935,6 +1939,10 @@ def main():
             print(f'cancel flute: {FL.ZIP} not found, left out')
         for line in rep or []:
             print('cancel flute: ' + line)
+        # the sword picks up items and smashes pots: settings on the OPTIONS page (tools/sword.py)
+        import sword as SW
+        for line in SW.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT):
+            print('sword: ' + line)
         # translations, by the cartridge's language (tools/lang.py)
         if len(LANG_SETUP.get('langs', [])) > 1:
             import lang as LG

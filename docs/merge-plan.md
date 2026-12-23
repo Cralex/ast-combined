@@ -1610,6 +1610,7 @@ inventory: every changed byte, grouped into runs and classed (text, font, sheet,
 ERASE keeps it. A fresh cartridge reads as 0 (English). `optionspage.read_stub` returns it in
 A (0 unless the record checks out and n is below the number of built languages). It is changed
 on the OPTIONS page, the third item of the saved-file menu (START / ERASE / OPTIONS):
+(the page also holds the other cartridge settings since 2026-12-22, section 5ah).
 LANGUAGE cycles with Left/Right/A through the built languages (ENGLISH, ESPAÑOL, FRANÇAIS,
 DEUTSCH, NIHONGO, in the menu font with a tilde and a cedilla tile added), BACK or START/B
 closes it. `tools/optionspage.py`; the page saves and restores rows 10-22 of the menu
@@ -1948,6 +1949,56 @@ location marker.
   area); in the build without the patch B flies like A. The icon shows in the blink phase.
   Week 4 not run (its file starts in the sanctuary; it uses week 3's copy and path).
 
+## 5ah. Cartridge settings: the sword grabs items and smashes pots (2026-12-22)
+
+The user's choices: both on the OPTIONS page (the "change anywhere" settings), and every setting
+on that page stored outside the file, as the language is. Both default to on (the wishlist).
+
+**The page** (`tools/optionspage.py`):
+
+        OPTIONS
+        LANGUAGE    ENGLISH
+        GRAB ITEMS  ON
+        SMASH POTS  ON
+        BACK
+
+Up/Down move the fairy over the four lines and wrap; Left/Right or A change the line under it
+(A on BACK, B or START close the page). The names are ours; the wishlist calls them "grab items
+with sword" and "pot smashing".
+
+**The record.** `'C' 'S' bits ~bits` at `$1E18-$1E1B` in save RAM, next to the language
+(`$1E14`) and outside the file records, so ERASE keeps it. Bits: `GRAB` 1, `POTS` 2. Anything
+else reads as `DEFAULT` (both on), so a fresh cartridge and old saves have both on.
+`optionspage.settings_stub` (installed by `build_merged.build` even without the page) returns
+the bits in A, P kept. The game reads them where the settings act, so a change takes effect at
+once.
+
+**The patches** (`tools/sword.py`; one IPS for all weeks each, headered, read from
+`patches/ast_grab_items.zip` and `patches/potsast.zip`; each left out when its zip is missing):
+- *Grab items* (`ast_grab_items.ips`): Link's hitbox routine ends at `$86:E95B` (`ADC #0 : STA
+  $09`, then RTS); the patch calls its code there (`$86:F300-$F37F`), which for the item drops
+  (sprites `$D8-$E6`), with no spin charge (`$79`) and on the sword's swing frames (`$3C`),
+  makes Link's hitbox the sword's. Here: the code in allocated space (its two `JMP`s moved), and
+  a gate at the site: the two instructions, then the setting (off: RTL). Its tables are read with
+  the data bank, the week's `$86`, as in the original.
+- *Pots* (`ast_pot_v2.ips`): two hooks in `$81`'s tile interaction, `$81:DB91` (`LDA $0301 : AND
+  #$0002 : BEQ $DB8A`, the hammer test) and `$81:DBD0` (`CMP #$4040 : BNE $DBEA`), jump to its
+  code (`$9D:F790-$F7F8`), which lets the sword break pots from the second sword on. Here: the
+  code in allocated space with its jumps back into `$81` per `$81` copy, and gates that run the
+  original instructions when the setting is off.
+- All four weeks share week 4's `$81` and `$86`, so each hook is written once.
+
+**Checks** (week 1, Link's house, after the opening):
+- The page: the four lines; Right on GRAB ITEMS stores `02`, A on SMASH POTS `00`, Right again
+  `02`; Down from BACK wraps to LANGUAGE; START closes it.
+- Pots (Link given the second sword, below the right-hand pot, facing up, one swing): breaks
+  with the default; stays with both off, and with GRAB ITEMS alone.
+- Grab (a green rupee spawned 28 pixels below Link with the game's sprite properties, as
+  `$8D:B776` loads them; one tap of B): taken with the default, as with the patched original
+  ROM; left with both off and with SMASH POTS alone, as with the unpatched original. (A rupee
+  without its properties, or a held B that starts a spin charge, is never taken: the patch's own
+  limits, the same in the patched original.)
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -1966,7 +2017,8 @@ location marker.
 3. **Features (next):** Master Quest and stronger bosses per file are done (sections 5ab,
    5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
    are under way (5af: Spanish, French, German and Japanese done); cancel flute transport is
-   always on (5ag). Mascots:
+   always on (5ag); the sword grabs items and smashes pots, cartridge settings on the OPTIONS
+   page (5ah). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

@@ -12,22 +12,35 @@ the page in the menu box:
 
         OPTIONS
         LANGUAGE   ENGLISH
+        GRAB ITEMS ON
+        SMASH POTS ON
         BACK
 
-Left/Right or A change the language, B, START or A on BACK go back to the menu. The menu rows
-are saved in save RAM while the page is open and put back after.
+Up/Down move the fairy (wrapping); Left/Right or A change the line under it; B, START or A on
+BACK go back to the menu. The menu rows are saved in save RAM while the page is open and put
+back after.
 
 The language is one setting for the whole cartridge, not part of the file (it changes no save
 data, and ERASE leaves it):  LANG = 'L' 'G' n ~n  in save RAM ($1E14, next to the options;
 $0F00-$1FFF is never used by any week). Anything else reads as 0, English. Game code reads it
 with the routine read_stub installs (JSL; A low byte = the language; P kept).
 A change calls the routine at CHANGE (an RTL until tools/lang.py puts its JML there).
+
+Every setting on this page belongs to the cartridge in the same way. The others are bits in
+SETTINGS = 'C' 'S' bits ~bits  ($1E18); anything else reads as DEFAULT (all on). Game code reads
+them with the routine settings_stub makes (JSL; A low byte = the bits; P kept; with 16-bit A
+the high byte is 0). They take effect at once (tools/sword.py reads them where they act).
 """
 from weekswitch import Asm, BEQ, BNE, BPL, BRA, BCS, JMP, SRAM
 import newgame as NG
 
 LANG = SRAM + 0x1E14
-STATE = 0x7EFFF5         # 0: the menu; 1: the page, fairy on LANGUAGE; 2: on BACK
+SETTINGS = SRAM + 0x1E18
+GRAB = 0x01              # the sword picks up items (tools/sword.py)
+POTS = 0x02              # the sword smashes pots, from the second sword on (tools/sword.py)
+DEFAULT = GRAB | POTS
+TOGGLES = (('GRAB ITEMS', GRAB), ('SMASH POTS', POTS))
+STATE = 0x7EFFF5         # 0: the menu; n: the page, fairy on its line n (LANGUAGE, the TOGGLES, BACK)
 CURSOR = 0x7EFFFF        # the menu's cursor (0 START, 1 ERASE; 2 OPTIONS added here)
 BACKUP = SRAM + 0x1800   # rows 10-22 while the page is open ($340 bytes)
 PAGE_ROWS = range(10, 23)          # the box's rows (22: the lower half of the fairy on OPTIONS)
@@ -37,8 +50,10 @@ DRAW_ERASE = 0x8950      # 8 x (LDA #t : STA $7F0520+2k): ERASE on row 20
 INIT_END = 0x8998        # LDA #$00 : STA $7EFFFF (6 bytes): the cursor on START
 KEYS = 0x89A1            # LDA $0021 : AND #$0010 : BEQ : JMP $8A40 (11 bytes, 16-bit M/X)
 LOOP, START = 0x899E, 0x8A40
-TITLE_ROW, LANG_ROW, BACK_ROW = 11, 14, 17
-LABEL_COL, VALUE_COL, FAIRY_COL = 8, 19, 5
+TITLE_ROW, LANG_ROW, BACK_ROW = 11, 13, 19
+TOGGLE_ROWS = (15, 17)
+LINES = (LANG_ROW,) + TOGGLE_ROWS + (BACK_ROW,)
+LABEL_COL, VALUE_COL, FAIRY_COL = 8, 20, 5
 TILDE, CEDILLA = 0x3B, 0x3C          # menu tiles (blank in the original)
 
 
@@ -83,6 +98,25 @@ def write(a):
     a(0xA9, ord('L')); a.long(0x8F, LANG); a(0xA9, ord('G')); a.long(0x8F, LANG + 1)
 
 
+def write_settings(a):
+    """8-bit A = the bits: store the record."""
+    a.long(0x8F, SETTINGS + 2); a(0x49, 0xFF); a.long(0x8F, SETTINGS + 3)
+    a(0xA9, ord('C')); a.long(0x8F, SETTINGS); a(0xA9, ord('S')); a.long(0x8F, SETTINGS + 1)
+
+
+def settings_stub(org):
+    """JSL: A low byte = the cartridge's settings bits (DEFAULT unless SETTINGS checks out); P
+    kept; with 16-bit A the high byte is 0."""
+    a = Asm(org)
+    a(0x08, 0xC2, 0x20, 0xA9, 0x00, 0x00, 0xE2, 0x20)
+    a.long(0xAF, SETTINGS); a(0xC9, ord('C'), (BNE, 'off'))
+    a.long(0xAF, SETTINGS + 1); a(0xC9, ord('S'), (BNE, 'off'))
+    a.long(0xAF, SETTINGS + 3); a(0x49, 0xFF); a.long(0xCF, SETTINGS + 2); a((BNE, 'off'))
+    a(0x28, 0x6B)
+    a('off:', 0xA9, DEFAULT, 0x28, 0x6B)
+    return a.done()
+
+
 def read_stub(org, count):
     """JSL: A low byte = the language (0 unless LANG checks out and is below count); P kept."""
     a = Asm(org)
@@ -100,8 +134,9 @@ def cell(row, col):
     return 0x7F0000 + row * 64 + col * 2
 
 
-def install(out, alloc, langs):
-    """langs: the language codes built in, English first. Returns (read stub, CHANGE slot)."""
+def install(out, alloc, langs, settings):
+    """langs: the language codes built in, English first; settings: settings_stub's routine.
+    Returns (read stub, CHANGE slot)."""
     fnt = NG.font()
     base = NG.MENU_BASE
     assert base is not None, 'newgame.install first'
@@ -146,7 +181,7 @@ def install(out, alloc, langs):
             a(0xA9, t); a.long(0x9F, 0x7F0000 + d)
         a(0xE2, 0x10)
     menu_cells = put(lambda org: b''.join((cell(r, CURSOR_COL) & 0xFFFF).to_bytes(2, 'little') for r in ITEM_ROWS))
-    page_cells = put(lambda org: b''.join((cell(r, FAIRY_COL) & 0xFFFF).to_bytes(2, 'little') for r in (LANG_ROW, BACK_ROW)))
+    page_cells = put(lambda org: b''.join((cell(r, FAIRY_COL) & 0xFFFF).to_bytes(2, 'little') for r in LINES))
 
     def menu_init(org):               # 8-bit M/X, from $A4:8998
         a = Asm(org)
@@ -167,8 +202,13 @@ def install(out, alloc, langs):
         for k, row in enumerate((LANG_ROW - 1, LANG_ROW, LANG_ROW + 1)):
             for i in range(8):
                 a.long(0xBF, names + 8 * k + i); a.long(0x8F, cell(row, VALUE_COL + i))
+        for (label, bit), row in zip(TOGGLES, TOGGLE_ROWS):
+            a.long(0x22, settings); a(0x29, bit, (BEQ, f'off{row}'))
+            text(a, row, VALUE_COL, 'ON '); a((BRA, f'v{row}'))
+            a(f'off{row}:'); text(a, row, VALUE_COL, 'OFF')
+            a(f'v{row}:')
         a.long(0xAF, STATE); a(0x3A)
-        fairy(a, (LANG_ROW, BACK_ROW), FAIRY_COL, page_cells)
+        fairy(a, LINES, FAIRY_COL, page_cells)
         a(0x6B)
         return a.done()
     f_page = put(draw_page)
@@ -199,23 +239,37 @@ def install(out, alloc, langs):
         a(0xE2, 0x10)
         text(a, TITLE_ROW, 12, 'OPTIONS')
         text(a, LANG_ROW, LABEL_COL, 'LANGUAGE')
+        for (label, bit), row in zip(TOGGLES, TOGGLE_ROWS):
+            text(a, row, LABEL_COL, label)
         text(a, BACK_ROW, LABEL_COL, 'BACK')
         a(0xA9, 0x01); a.long(0x8F, STATE)
         a('redraw:'); a.long(0x22, f_page); a((JMP, 'snd'))
         # the page
         a('page:'); a.long(0xAF, 0x7E0021)
-        a(0x89, 0x90, (BNE, 'close'))                                   # START or B
-        a(0x89, 0x0C, (BNE, 'pmove'))
+        a(0x89, 0x90, (BEQ, 'nc'), (JMP, 'close'))                      # START or B
+        a('nc:', 0x89, 0x0C, (BEQ, 'nm'), (JMP, 'pmove'))
+        a('nm:')
         a(0x89, 0x01, (BNE, 'next'))                                    # Right
         a(0x89, 0x02, (BNE, 'prev'))                                    # Left
         a.long(0xAF, 0x7E0020); a(0x89, 0x80, (BNE, 'abtn'), (JMP, 'loop'))   # A
-        a('abtn:'); a.long(0xAF, STATE); a(0xC9, 0x01, (BNE, 'close'))
-        a('next:'); a.long(0xAF, STATE); a(0xC9, 0x01, (BEQ, 'nx'), (JMP, 'loop'))
+        last = len(LINES)                                               # BACK's line
+        a('abtn:'); a.long(0xAF, STATE); a(0xC9, last, (BNE, 'next'), (JMP, 'close'))
+        a('next:'); a.long(0xAF, STATE); a(0xC9, 0x01, (BEQ, 'nx'), (JMP, 'tog'))
         a('nx:'); a.long(0x22, read); a(0x1A, 0xC9, n, (BNE, 'chg'), 0xA9, 0x00, (BRA, 'chg'))
-        a('prev:'); a.long(0xAF, STATE); a(0xC9, 0x01, (BEQ, 'pv'), (JMP, 'loop'))
+        a('prev:'); a.long(0xAF, STATE); a(0xC9, 0x01, (BEQ, 'pv'), (JMP, 'tog'))
         a('pv:'); a.long(0x22, read); a(0x3A, (BPL, 'chg'), 0xA9, n - 1)
         a('chg:'); write(a); a.long(0x22, change); a(0xE2, 0x30, (JMP, 'redraw'))
-        a('pmove:'); a.long(0xAF, STATE); a(0x49, 0x03); a.long(0x8F, STATE); a((JMP, 'redraw'))
+        a('tog:', 0xC9, last, (BNE, 'tg'), (JMP, 'loop'))                # Left/Right on BACK
+        a('tg:'); a.long(0x22, settings); a(0x48)
+        for k, (label, bit) in enumerate(TOGGLES):
+            a.long(0xAF, STATE); a(0xC9, 2 + k, (BNE, f'tn{k}'), 0x68, 0x49, bit, (JMP, 'tw'))
+            a(f'tn{k}:')
+        a(0x68)
+        a('tw:'); write_settings(a); a((JMP, 'redraw'))
+        a('pmove:', 0x89, 0x08, (BNE, 'pup'))                               # Down
+        a.long(0xAF, STATE); a(0x1A, 0xC9, last + 1, (BNE, 'pset'), 0xA9, 0x01, (BRA, 'pset'))
+        a('pup:'); a.long(0xAF, STATE); a(0x3A, (BNE, 'pset'), 0xA9, last)
+        a('pset:'); a.long(0x8F, STATE); a((JMP, 'redraw'))
         a('close:', 0xC2, 0x10, 0xA2, (len(PAGE_ROWS) * 64 - 1) & 0xFF, (len(PAGE_ROWS) * 64 - 1) >> 8)
         a('rs:'); a.long(0xBF, BACKUP); a.long(0x9F, cell(PAGE_ROWS[0], 0)); a(0xCA, (BPL, 'rs'))
         a(0xE2, 0x10, 0xA9, 0x00); a.long(0x8F, STATE)
