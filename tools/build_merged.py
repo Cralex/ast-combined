@@ -1847,7 +1847,9 @@ def main():
 
     if pack:
         import slides as SL
-        st = SL.pack(out, [('4', W4.rom, W4.file_offset)] + [(str(W.week), W.rom, W.file_offset) for W in lows])
+        import looks as LK
+        st = SL.pack(out, [('4', W4.rom, W4.file_offset)] + [(str(W.week), W.rom, W.file_offset) for W in lows],
+                     variants=LK.aginah_slides([W4] + lows, ROOT))
         # graphics sheets: each low week uses week 4's copy of every identical sheet; its banks
         # $91-$96 are then unused (tools/gfxsheets.py)
         import gfxsheets as G
@@ -1959,7 +1961,7 @@ def main():
                 print('languages: ' + line)
         # Maple, green Aginah, subtitles, music: settings on the OPTIONS page (tools/looks.py)
         import looks as LK
-        for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT):
+        for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT, st):
             print('looks: ' + line)
         for W in [W4] + lows:
             bad = RM.check(out, W)

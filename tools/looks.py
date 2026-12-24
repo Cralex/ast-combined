@@ -12,8 +12,10 @@ where it acts; with a setting at its default, the original code runs.
 - Green Aginah (patches/aginah.zip, aginah.ips, one byte for all weeks): sprite $16's OAM
   properties ($8D:B2B7 + $16) get palette 5 for 6. The byte is read when a sprite is set up
   ($8D:B7C1 LDA $B2B7,Y : STA $0E60,X); a gate gives sprite $16 the patch's value with the
-  setting on. The patch's aginah_cut1..4.ips (the slideshows' palettes and, in week 3, pictures)
-  are not in.
+  setting on. In the slideshows (aginah_cut1..4.ips: 2-3 colours in 11 slides a week, and in
+  week 3 one ending slide redrawn): slides.pack stores the patched slides as second versions
+  (aginah_slides) and aginah_gates puts gates over their uploads (palette; for the redrawn
+  slide also its tilemap and first tile half) that take them with the setting on.
 - Subtitles (ours, the wishlist's): off, the broadcast's subtitle schedule reads as blank. Its two
   reads ($B8:80A7 and $B8:80C9, LDA $8500,X : CMP #$9000, 16-bit) get gates that give $9000
   (no subtitle); the first wraps tools/lang.py's gate there if it has one, and lang.py's copies
@@ -39,14 +41,41 @@ MAPLE_CODE, MAPLE_GFX = (0x8DF000, 181), (0x8DF100, 192)
 AGINAH_ZIP, AGINAH_IPS = 'patches/aginah.zip', 'aginah.ips'
 AGINAH_SITE = (0x8DB7C1, bytes.fromhex('b9b7b29d600e'))            # LDA $B2B7,Y : STA $0E60,X
 AGINAH_TABLE, AGINAH_SPRITE = 0x8DB2B7, 0x16
+AGINAH_CUTS = 'aginah_cut{}.ips'                                    # the slideshows, per week
 SUB_READS = ((0xB880A7, 6), (0xB880C9, 6))
 SUB_OLD = bytes.fromhex('bd0085c90090')                             # LDA $8500,X : CMP #$9000
 SUB_NONE = 0x9000
 MUSIC_NMI = (0x808174, bytes.fromhex('8d40218d3301'))             # STA $2140 : STA $0133 (the NMI)
 
 
-def install(out, weeks, alloc, settings, root):
-    """weeks: [W4] + lows; settings: optionspage.settings_stub's routine. Report lines."""
+def aginah_slides(weeks, root):
+    """The slides as aginah_cut1..4.ips have them, for slides.pack's variants: {(week name,
+    P): (tiles, tilemap block)} for each slide the patch changes. weeks: [W4] + lows."""
+    import slides as SL
+    v = {}
+    for W in weeks:
+        P = ips(root, AGINAH_ZIP, AGINAH_CUTS.format(W.week))
+        if P is None:
+            return {}
+        r = W.rom
+        g = bytearray(r)
+        for o, x in P.items():
+            g[o] = x
+        progs = SL.slide_programs(r)
+        assert all((o >> 15) in progs and (o & 0x7FFF) < 0x6D00 or (o >> 15) + 1 in progs for o in P), \
+            f'aginah: week {W.week}: the cutscene patch changes more than slides'
+        for b in progs:
+            t0, t1, m = (b - 1) * 0x8000, b * 0x8000, b * 0x8000 + 0x6100
+            if g[t0:t0 + 0x8000] + g[t1:t1 + 0x6000] + g[m:m + 0xC00] == r[t0:t0 + 0x8000] + r[t1:t1 + 0x6000] + r[m:m + 0xC00]:
+                continue
+            t = bytes(g[t0:t0 + 0x8000] + g[t1:t1 + 0x6000])
+            v[(str(W.week), b)] = ([t[i:i + SL.TILE] for i in range(0, SL.TILES * SL.TILE, SL.TILE)], bytes(g[m:m + 0xC00]))
+    return v
+
+
+def install(out, weeks, alloc, settings, root, slides=None):
+    """weeks: [W4] + lows; settings: optionspage.settings_stub's routine; slides: slides.pack's
+    statistics (the second versions to gate). Report lines."""
     def put(make):
         n = len(make(0x808000))
         f, c = alloc(n)
@@ -56,7 +85,59 @@ def install(out, weeks, alloc, settings, root):
         return c
     S = Sites(out, weeks)
     return (maple(out, weeks, put, settings, root, S) + aginah(out, weeks, put, settings, root, S)
-            + subtitles(out, weeks, put, settings) + music(out, weeks, put, settings, root, S))
+            + subtitles(out, weeks, put, settings) + music(out, weeks, put, settings, root, S)
+            + aginah_gates(out, put, settings, slides))
+
+
+def aginah_gates(out, put, settings, st):
+    """In each slide with a second version (green Aginah), JSL gates over its uploads that
+    take the second version's palette, tilemap and tile lists with the setting on. In the slide
+    programs: 8-bit A, 16-bit X, the data bank one that reaches the DMA registers."""
+    if not st or not st.get('green'):
+        return []
+    from slides import cpu as scpu
+    gates, n = {}, 0
+
+    def source(off, on):                    # LDX #lo : STX $4302 : LDA #bank (8 bytes)
+        def make(org):
+            a = Asm(org)
+            a.long(0x22, settings); a(0x29, OPG.AGINAH, (BNE, 'on'))
+            a(0xA2, off & 0xFF, off >> 8 & 0xFF, 0x8E, 0x02, 0x43, 0xA9, off >> 16, 0x6B)
+            a('on:', 0xA2, on & 0xFF, on >> 8 & 0xFF, 0x8E, 0x02, 0x43, 0xA9, on >> 16, 0x6B)
+            return a.done()
+        return make
+
+    def tiles(t, on, loader):               # LDX #table : JSL loader (7 bytes)
+        def make(org):
+            a = Asm(org)
+            a.long(0x22, settings); a(0x29, OPG.AGINAH, (BNE, 'on'))
+            a(0xA2, t & 0xFF, t >> 8 & 0xFF); a.long(0x5C, loader)
+            a('on:', 0xA2, on & 0xFF, on >> 8 & 0xFF); a.long(0x5C, loader)
+            return a.done()
+        return make
+
+    def hook(at, old, key, make, pad):
+        nonlocal n
+        assert bytes(out[at:at + len(old)]) == old, f'aginah slides: {at:06X} holds {bytes(out[at:at + len(old)]).hex()}'
+        if key not in gates:
+            gates[key] = put(make)
+        out[at:at + len(old)] = b'\x22' + gates[key].to_bytes(3, 'little') + b'\xea' * pad
+        n += 1
+    ld = st['loader']
+    for s in st['list']:
+        g = s.get('green')
+        if not g:
+            continue
+        for what, off, on in (('map', s['map_at'], g.get('map_at')), ('pal', s['map_at'] + 0x900, g.get('pal_at'))):
+            if on is not None:
+                old = bytes([0xA2, off & 0xFF, off >> 8 & 0xFF, 0x8E, 0x02, 0x43, 0xA9, off >> 16])
+                hook(s['at'][what], old, ('s', off, on), source(off, on), 4)
+        if 'table' in g:
+            for what, t, on in (('t1', s['table'], g['table']), ('t2', s['table2'], g['table2'])):
+                if t != on:
+                    old = bytes([0xA2, t & 0xFF, t >> 8]) + b'\x22' + ld.to_bytes(3, 'little')
+                    hook(s['at'][what], old, ('t', t, on), tiles(t, on, ld), 3)
+    return [f'green Aginah in the slideshows: {st["green"]} slides, {n} uploads gated, {len(gates)} gates']
 
 
 def maple(out, weeks, put, settings, root, S):

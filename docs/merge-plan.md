@@ -2220,6 +2220,41 @@ save), 25 seconds each: MUSIC on, the week's song is sent (`$12`, `$07`, `$07`, 
 voices 0-5 play; off, no song reaches the port, voices 0-5 stay silent, and the sound effect
 voices (6, 7) still play.
 
+## 5am. Green Aginah in the slideshows (2026-12-24)
+
+The user asked for the rest of the Aginah patch: `aginah_cut1..4.ips`, one per week, for the
+intro and ending slideshows. They change only slides: 2-3 colours of the palette in 11 slides a
+week (`$D9`-`$E1`, five intro slides, and `$ED`-`$F7`, six ending slides; 44 in all, 25
+distinct palettes), and in week 3 the ending slide `$ED` is redrawn (457 of its 896 tiles and
+its tilemap).
+
+**Packing** (`slides.pack`, `variants`): `looks.aginah_slides` gives the patched slides (tiles
+and tilemap block) before packing. Each gets a second version: its palette stored apart
+(24 palettes of `$200` bytes; the 25th is inside week 3's own tilemap block), the tilemap block
+if more than the palette differs (week 3's `$ED`), and the tiles as a patch over the slide's own
+uploads with their own upload lists (week 3's `$ED`: only the first half of VRAM differs). The
+build-time replay checks each second version against the patched slide too. About 45 KB of the
+store.
+
+**Gates** (`looks.aginah_gates`, after packing): over each changed upload in the slide program
+(`LDX #source : STX $4302 : LDA #bank`, 8 bytes; `LDX #list : JSL loader`, 7 bytes) a `JSL`
+to a gate that reads GREEN AGINAH and loads the second version's source or upload list. A and
+X leave as the original's. 44 slides, 46 uploads, 34 gates. With the setting off the slides
+upload exactly what they did.
+
+**Checks** (each week's image, setting off and on; at every fade-in, CGRAM, VRAM's tiles and
+its tilemap compared with the original slide, or with the setting on the patched one):
+- The intros, played through with no input: every slide (19-23 a week, the five changed ones
+  among them) exactly as expected, in all four weeks, off and on.
+- The endings, started by jumping into the slide programs (`$6D` and the others, from play or
+  from a running slideshow): every slide seen has the expected palette and tilemap, off and
+  on, including week 3's redrawn `$ED` (its tiles too). Tile hashes taken right after a jump
+  are sometimes wrong, as often with the setting off as on and in slides whose tile uploads
+  aren't gated, so they come from the jump (the hardware state it lands in), not the build;
+  slides reached through the programs' own chaining after it (week 4: `$EF`, `$F5`, `$F7`)
+  match completely.
+- Regression (`tools/mesen/verify.sh`, the Item Fix locksteps): see below.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -2240,7 +2275,7 @@ voices (6, 7) still play.
    are under way (5af: Spanish, French, German and Japanese done); cancel flute transport is
    always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
    enemies, Maple, green Aginah, subtitles and the music in play (5al), cartridge settings on the
-   OPTIONS page (5ah, 5ai, 5aj); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
+   OPTIONS page (5ah, 5ai, 5aj; green Aginah also in the slideshows, 5am); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
    and lines in every language (5ak). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
