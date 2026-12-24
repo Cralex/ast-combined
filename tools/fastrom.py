@@ -13,26 +13,27 @@ needs about 17% less CPU time for code in banks $80-$FF.
 
 usage: fastrom.py IN OUT   (patch a copy of any week's original ROM, for comparison runs)
 """
+import re
 import sys
 
-# the end of the intro slideshow's return to the game, up to the JML's operand
-RETURN = bytes.fromhex('6828 a981 8d0042 5c')
+# the end of the intro slideshow's return to the game, up to the JML's operand (Conn's MSU-1
+# dub, tools/msu.py, puts STZ $2006 before the JML)
+RETURN = re.compile(rb'\x68\x28\xa9\x81\x8d\x00\x42(?:\x9c\x06\x20)?\x5c')
 
 
 def patch(buf, alloc):
     """Point every such return's JML at a stub: LDA #$01 : STA $420D : LDA #$81 : JML target
     (A as the return left it). alloc(size) -> (file offset, CPU address). Returns the stubs'
     CPU addresses."""
-    done, i = [], buf.find(RETURN)
-    while i >= 0:
-        j = i + len(RETURN)
+    done = []
+    for m in list(RETURN.finditer(buf)):
+        j = m.end()
         tgt = bytes(buf[j:j + 3])
         stub = b'\xa9\x01\x8d\x0d\x42\xa9\x81\x5c' + tgt
         o, cpu = alloc(len(stub))
         buf[o:o + len(stub)] = stub
         buf[j:j + 3] = cpu.to_bytes(3, 'little')
         done.append(cpu)
-        i = buf.find(RETURN, j)
     return done
 
 

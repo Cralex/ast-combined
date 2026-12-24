@@ -24,7 +24,7 @@ between the callers in the merged image):
 import dis65816 as D
 from bosses import cpu
 from sword import ips, only, Sites
-from weekswitch import Asm, BEQ, BNE, BRA, BCC, BCS
+from weekswitch import Asm, BEQ, BNE, BRA, BCC, BCS, BMI
 
 ZIP = 'patches/ast_msu_spc_rep.zip'
 NAME = 'ast{}_msu_spc_rep.ips'
@@ -186,3 +186,224 @@ def install(out, weeks, alloc, root, slides):
             hooked.append(f'{W.week}:${b | 0x80:02X}={n:02X}')
     return nt, [f'newTrack ${nt:06X}, NMI ${bz:06X}, play ${pl:06X}, mute ${mu:06X}, loop table ${table:06X}',
                 f'slide songs: {" ".join(hooked)}']
+
+
+# ---------------------------------------------------------------------------------------------
+# Conn's MSU-1 English dub (build_merged.py --msu dub): patches/ast_msu.zip, ast_w{N}_msu1.ips.
+# No source: laid over each week's original before analysis (as tools/pictures.py does), so
+# the builder relocates and shares the changed code like the week's own; its new code (in
+# areas that were zeros, and the intro video player over slide $C1's program, $C1:F000-$F7FF)
+# is traced afresh (Dub.mark_code). Changes to it:
+# - track numbers: week w's track t is w*10+t (one image, one set of files; tools/msu_pack.py
+#   renames Conn's per-week files);
+# - the video: one .msu file for all weeks (msu_pack.py writes 'ASTV' and each week's offset at
+#   its start, then the weeks' videos); the player's seek ($C1:F41A, to 0) becomes a JSR to a
+#   routine at $C1:F780 that seeks to the running week's video (offset 0 without the header);
+# - left out, done by the builder instead: the vector stubs ($80:FFA6: reset to $A4:84F0, IRQ to
+#   $C1:F640, set as the week's handlers), the subtitles switched off ($B8:8184: the SUBTITLES
+#   setting, off by default in this build), and the NMI's song request ($80:8174: kept, the
+#   MUSIC setting has no use with the broadcast's own track and isn't offered).
+DUB_ZIP, DUB_NAME = 'patches/ast_msu.zip', 'ast_w{}_msu1.ips'
+DUB_SKIP = ((0x80FFA6, 7), (0xB88184, 3))
+DUB_VIDEO = (0xC1F000, 0x800)            # the player, over slide $C1's program
+DUB_ENTRY = 0xC1F015                     # $A8:8138's JML, the intro (was $C1:F000)
+DUB_SEEK = (0xC1F41A, bytes.fromhex('a200008e00208e0220'))     # LDX #0 : STX $2000 : STX $2002
+DUB_SEEK_AT = 0xC1F780
+DUB_RESET, DUB_IRQ = 0xA484F0, 0xC1F640
+TRACK_BASE = 10                          # week w's track t: w*10+t
+TRACK_STUB_BANK = 0xA4
+UNION_DATA_BANK = 0xBE
+
+
+def seek_routine(org):
+    """JSR from the player's seek (X 16-bit): seek to the running week's video."""
+    a = Asm(org)
+    a(0x08, 0xE2, 0x20, 0xC2, 0x10, 0xA2, 0x00, 0x00)                  # PHP : SEP #$20 : REP #$10 : LDX #0
+    a(0x8E, 0x00, 0x20, 0x8E, 0x02, 0x20)                               # STX $2000 : STX $2002
+    a('w1:', 0xAD, 0x00, 0x20, (BMI, 'w1'))                             # data busy
+    for i, c in enumerate(b'ASTV'):
+        a(0xAD, 0x01, 0x20, 0xC9, c, (BNE, 'plain'))
+    a.long(0xAF, WEEK); a(0x3A, 0x0A, 0x0A, 0xAA)                       # (week - 1) * 4
+    a('skip:', 0xE0, 0x00, 0x00, (BEQ, 'rd'), 0xAD, 0x01, 0x20, 0xCA, (BRA, 'skip'))
+    a('rd:')
+    for r in range(4):
+        a(0xAD, 0x01, 0x20, 0x8D, r, 0x20)                              # LDA $2001 : STA $2000+r
+    a((BRA, 'w2'))
+    a('plain:', 0xA2, 0x00, 0x00, 0x8E, 0x00, 0x20, 0x8E, 0x02, 0x20)  # no header: offset 0
+    a('w2:', 0xAD, 0x00, 0x20, (BMI, 'w2'))
+    a(0x28, 0x60)                                                       # PLP : RTS
+    return a.done()
+
+
+def trace(rom, cdl, entries, inside):
+    """Mark code reached from entries [(file offset, MX flags)] in cdl: both sides of branches,
+    JSR/JSL (and on after them), JMP/JML/BRA targets, until RTS/RTL/RTI or an indirect jump;
+    REP/SEP tracked. Only within inside (a set of offsets: the patch's new code; paths leaving it
+    join logged code). Returns the offsets marked."""
+    END = {'RTS', 'RTL', 'RTI', 'STP'}
+    BR = {'BPL', 'BMI', 'BVC', 'BVS', 'BCC', 'BCS', 'BNE', 'BEQ'}
+    seen, work, marked = set(), list(entries), set()
+    while work:
+        pc, fl = work.pop()
+        while pc in inside and (pc, fl) not in seen:
+            seen.add((pc, fl))
+            op, m, mode, length, opd = D.decode(rom, pc, fl)
+            assert m != '???' and op not in (0x00, 0x02, 0xDB, 0x42), \
+                f'msu dub: tracing into ${D.lorom_snes(pc):06X} ({rom[pc]:02X})'
+            for k in range(length):
+                cdl[pc + k] = D.CODE | fl
+                marked.add(pc + k)
+            nxt = pc + length
+            if m in BR or m == 'BRA':
+                t = nxt + (opd - 256 if opd >= 128 else opd)
+                work.append((t, fl))
+            elif m == 'BRL':
+                work.append((nxt + (opd - 65536 if opd >= 32768 else opd), fl))
+            elif m in ('JSR', 'JMP') and mode == 'abs':
+                work.append(((pc & ~0x7FFF) + (opd & 0x7FFF), fl))
+            elif m in ('JSL', 'JML') and mode == 'long':
+                if D.is_rom(opd):
+                    work.append((D.lorom_pc(opd), fl))
+            if m == 'REP':
+                fl &= ~(opd & (D.MF | D.XF))
+            elif m == 'SEP':
+                fl |= opd & (D.MF | D.XF)
+            if m in END or m in ('JMP', 'JML', 'BRA', 'BRL'):
+                break
+            pc = nxt
+    return marked
+
+
+class Dub:
+    """The dub laid over each week (build_merged.Week, as pictures.Overlay)."""
+    VIDEO, RESET, IRQ = DUB_VIDEO, DUB_RESET, DUB_IRQ
+
+    def __init__(self, root):
+        import glob
+        self.root = root
+        self.P, orig, cdls = {}, {}, {}
+        for w in (1, 2, 3, 4):
+            P = ips(root, DUB_ZIP, DUB_NAME.format(w))
+            if P is None:
+                raise SystemExit(f'msu: {DUB_ZIP} not found')
+            for a, n in DUB_SKIP:
+                for k in range(n):
+                    P.pop(D.lorom_pc(a) + k, None)
+            self.P[w] = P
+            orig[w], cdls[w] = D.load(f'{root}/bszelda_ast{w}.smc', sorted(glob.glob(f'{root}/cdl/week{w}*.cdl')))
+        # each week's new bytes in an area that is zero in every week, where no other week's patch
+        # writes, go into every week (unused there): banks the weeks share stay alike (week 4's
+        # credit letters in $BE, its routines in $A4); in $BE (the dialogue font) also where the
+        # weeks' data is alike (the new letters' widths, $BE:8C5A)
+        weeks = (4, 1, 2, 3)
+        self.union = 0
+        for w in weeks:
+            for o, b in list(self.P[w].items()):
+                same = all(orig[v][o] == 0 for v in weeks) or (D.lorom_snes(o) >> 16 == UNION_DATA_BANK
+                       and all(orig[v][o] == orig[4][o] and not cdls[v][o] & D.CODE for v in weeks))
+                if o < 0x200000 and same \
+                        and all(o not in self.P[v] or self.P[v][o] == b for v in weeks if v != w):
+                    for v in weeks:
+                        if o not in self.P[v]:
+                            self.P[v][o] = b
+                            self.union += 1
+        # track numbers at run time: LDA #t : STA $2004 -> JSL to t's entry of a stub in $A4 that
+        # stores week * 10 + t (the same bytes in every week); not in the video (each week's own
+        # slide bank) or $A0 (each week's own): those get the number itself
+        sites = {w: [o for o in sorted(self.P[w]) if self.P[w][o] == 0xA9 and o + 4 in self.P[w]
+                     and bytes(self.P[w].get(o + k) for k in (2, 3, 4)) == b'\x8d\x04\x20'] for w in weeks}
+        tracks = sorted({self.P[w][o + 1] for w in weeks for o in sites[w]})
+        used = set().union(*self.P.values())
+        lo = D.lorom_pc(TRACK_STUB_BANK << 16 | 0x8000)
+        need = 32 + 4 * len(tracks)
+        at = next(o for o in range(lo + 0x8000 - need, lo, -1)
+                  if all(orig[v][k] == 0 and not cdls[v][k] for v in weeks for k in range(o - 8, o + need + 8))
+                  and not any(k in used for k in range(o - 8, o + need + 8)))
+        org = D.lorom_snes(at)
+        a = Asm(org)
+        for t in tracks:
+            a(0xA9, t, (BRA, 'common'))
+        a('common:', 0x48); a.long(0xAF, WEEK); a(0x0A, 0x48, 0x0A, 0x0A, 0x18, 0x63, 0x01, 0x63, 0x02)
+        a.long(0x8F, MSU_TRACK); a(0x68, 0x68, 0x6B)          # PHA : 2w : PHA : 8w : +2w +t : STA : PLA : PLA
+        code = a.done()
+        self.track_stub = org
+        for v in weeks:
+            for k, b in enumerate(code):
+                self.P[v][at + k] = b
+        for w in weeks:
+            for o in sites[w]:
+                b = D.lorom_snes(o) >> 16
+                t = self.P[w][o + 1]
+                if b == 0xA0 or o in range(D.lorom_pc(DUB_VIDEO[0]), D.lorom_pc(DUB_VIDEO[0]) + DUB_VIDEO[1]):
+                    self.P[w][o + 1] = w * TRACK_BASE + t
+                else:
+                    e = org + 4 * tracks.index(t)
+                    for k, x in enumerate(b'\x22' + e.to_bytes(3, 'little') + b'\xea'):
+                        self.P[w][o + k] = x
+
+    def apply(self, week, rom):
+        rom = bytearray(rom)
+        P = self.P[week]
+        for o, b in P.items():
+            rom[o] = b
+        # the video's track: LDA #$01 : JSR $F5A0 (STA $2004) in its own slide bank
+        n = 0
+        for o in sorted(P):
+            if rom[o:o + 1] == b'\xa9' and rom[o + 2:o + 5] == b'\x20\xa0\xf5':
+                rom[o + 1] = week * TRACK_BASE + rom[o + 1]
+                n += 1
+        assert n == 1, f'msu dub: week {week}: {n} video tracks'
+        o = D.lorom_pc(DUB_SEEK[0])
+        assert rom[o:o + 9] == DUB_SEEK[1], f'msu dub: week {week}: the seek'
+        at = D.lorom_pc(DUB_SEEK_AT)
+        code = seek_routine(DUB_SEEK_AT)
+        assert at + len(code) <= D.lorom_pc(DUB_VIDEO[0]) + DUB_VIDEO[1]
+        rom[at:at + len(code)] = code
+        rom[o:o + 9] = b'\x20' + (DUB_SEEK_AT & 0xFFFF).to_bytes(2, 'little') + b'\xea' * 6
+        return bytes(rom)
+
+    def mark_code(self, week, rom, orig, cdl):
+        """Trace the patch's code afresh: its new code (areas that were zeros or $FF, and the
+        video player) and every logged instruction it changes, from the logged instruction
+        holding each change (with its logged flags), the patch's jumps into new code, the
+        player's entry and the IRQ and reset handlers. Returns (offsets marked, offsets of
+        changed non-zero bytes outside logged code that nothing reached)."""
+        P = self.P[week]
+        v0 = D.lorom_pc(DUB_VIDEO[0])
+        video = set(range(v0, v0 + DUB_VIDEO[1]))
+        starts = sorted(pc for pc, *_ in D.sweep(orig, cdl))
+        import bisect
+        inside, entries = set(P) | video, []
+        for o in sorted(P):
+            if o - 1 in P or not cdl[o] & D.CODE:
+                continue
+            i = bisect.bisect_right(starts, o) - 1
+            if i < 0 or starts[i] < o - 3:
+                continue
+            s0 = starts[i]
+            op, m, mode, length, opd = D.decode(orig, s0, cdl[s0])
+            if s0 + length <= o:
+                continue
+            entries.append((s0, cdl[s0] & (D.MF | D.XF)))
+            e = o
+            while e in P:
+                e += 1
+            # the logged instructions the change overlaps, to where they end
+            k = s0
+            while k < e:
+                op, m, mode, length, opd = D.decode(orig, k, cdl[k])
+                inside.update(range(k, k + length))
+                k += length
+        for o in video:
+            cdl[o] = 0
+        flags = {o: cdl[o] for o in inside}
+        for o in inside:
+            if cdl[o] & D.CODE:
+                cdl[o] = 0
+        entries += [(D.lorom_pc(DUB_ENTRY), D.MF | D.XF), (D.lorom_pc(DUB_IRQ), D.MF | D.XF),
+                    (D.lorom_pc(DUB_RESET), D.MF | D.XF)]
+        marked = trace(rom, cdl, sorted(set(entries)), inside)
+        lost = sorted(o for o in inside if flags[o] & D.CODE and o not in marked)
+        left = sorted(o for o in P if o not in marked and not flags.get(o, 0) & D.CODE
+                      and rom[o] not in (0x00, 0xEA) and o not in video)
+        return marked, left, lost

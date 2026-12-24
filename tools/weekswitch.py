@@ -559,9 +559,9 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
             # the intro's return (fastrom.RETURN, its JML already pointed at fastrom's stub)
             # in that copy of $A8: week 4's bank, or a window
             lo = (bank & 0x3F) << 16 if bank >= 0x80 else 0x400000 + (bank << 16)
-            r = out.find(fastrom.RETURN, lo + 0x8000, lo + 0x10000)
-            assert r >= 0 and out.find(fastrom.RETURN, r + 1, lo + 0x10000) < 0, f'intro return in ${bank:02X}'
-            done = int.from_bytes(out[r + len(fastrom.RETURN):r + len(fastrom.RETURN) + 3], 'little')
+            rs = list(fastrom.RETURN.finditer(out, lo + 0x8000, lo + 0x10000))
+            assert len(rs) == 1, f'intro return in ${bank:02X}'
+            done = int.from_bytes(out[rs[0].end():rs[0].end() + 3], 'little')
             stubs[bank] = put(intro_stub, bank << 16 | 0x8000, done)
         out[m.start() + 5:m.start() + 8] = stubs[bank].to_bytes(3, 'little')
     erases = list(re.finditer(ERASE, out, re.S))

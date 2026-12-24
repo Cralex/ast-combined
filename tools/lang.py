@@ -1466,8 +1466,11 @@ class Install:
                 if bytes(r[a:a + 8]) != b'\x22' + bytes(r[D.lorom_pc(TILES) + 1:D.lorom_pc(TILES) + 4]) + b'\x5c\x71\x89\x80':
                     continue
                 o = self.W[w].image_offset(a)
-                old = bytes(self.out[o:o + 4])               # JML $808971 (the week's copy of $80)
-                assert old[:3] == b'\x5c\x71\x89', f'{lang} week {w}: $A0:80D9 holds {old.hex()}'
+                # JML $808971 (the week's copy of $80); tools/msu.py's dub stores a flag before it
+                k = bytes(self.out[o:o + 12]).find(b'\x5c\x71\x89')
+                assert k in (0, 6), f'{lang} week {w}: $A0:80D9 holds {bytes(self.out[o:o + 12]).hex()}'
+                o += k
+                old = bytes(self.out[o:o + 4])
                 self.gate(o, old, False,
                           {li: (lambda a, rc=uploads[li], old=old: (a.long(0x22, rc), a(old)))},
                           lambda a, old=old: a(old), kind='jml')
@@ -1693,7 +1696,9 @@ class Install:
                         self.covered[(lang, w)] |= set(range(so, so + 32))
                     if k == 0:
                         t = blank(t0, 0x3D, 0x5D)
-                        self.out[t0 + 32 * t:t0 + 32 * t + 32] = glyph
+                        for base in NG.MENU_BASES:   # every copy of the menu bank (the same tiles)
+                            f0 = base + 0x1000
+                            self.out[f0 + 32 * t:f0 + 32 * t + 32] = glyph
                     else:
                         t = blank6(0x47, 0x5D)
                         put6(t, glyph)
@@ -1736,16 +1741,17 @@ class Install:
 
         # START and ERASE
         draws = []                                   # (cells, {lang index: tiles})
-        for site in MENU_DRAWS:
-            o = NG.MENU_BASE + (site - 0xA48000)
+        for site, base in [(st, b) for b in NG.MENU_BASES for st in MENU_DRAWS]:
+            o = base + (site - 0xA48000)
             old = bytes(self.out[o:o + 48])
             assert all(old[6 * k] == 0xA9 and old[6 * k + 2] == 0x8F for k in range(8)), f'lang: ${site:06X}'
             cells = [int.from_bytes(old[6 * k + 3:6 * k + 6], 'little') for k in range(8)]
             words = {li: bytes(old[6 * k + 1] for k in range(8)) for li in range(len(self.langs))}
             for li, lang in enumerate(self.langs):
                 if lang in MENU_WORDS:
-                    words[li] = bytes(fnt[ch] if ch != ' ' else 0 for ch in MENU_WORDS[lang][0][len(draws)].ljust(8))
-            draws.append((cells, words))
+                    words[li] = bytes(fnt[ch] if ch != ' ' else 0 for ch in MENU_WORDS[lang][0][MENU_DRAWS.index(site)].ljust(8))
+            if base == NG.MENU_BASE:
+                draws.append((cells, words))
             def draw(li, cells=cells, words=words, o=o):
                 def f(a):
                     for k in range(8):

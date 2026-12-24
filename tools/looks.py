@@ -101,10 +101,11 @@ def slide_of(rom, b):
     return [t[i:i + SL.TILE] for i in range(0, SL.TILES * SL.TILE, SL.TILE)], bytes(rom[m:m + 0xC00])
 
 
-def install(out, weeks, alloc, settings, root, slides=None, send=None):
+def install(out, weeks, alloc, settings, root, slides=None, send=None, music_gate=True):
     """weeks: [W4] + lows; settings: optionspage.settings_stub's routine; slides: slides.pack's
     statistics (the second versions to gate); send: a routine the NMI's song requests go to
-    instead of the sound chip (tools/msu.py's newTrack). Report lines."""
+    instead of the sound chip (tools/msu.py's newTrack); music_gate: False where the MUSIC
+    setting isn't offered (the MSU-1 dub). Report lines."""
     def put(make):
         n = len(make(0x808000))
         f, c = alloc(n)
@@ -114,7 +115,8 @@ def install(out, weeks, alloc, settings, root, slides=None, send=None):
         return c
     S = Sites(out, weeks)
     return (maple(out, weeks, put, settings, root, S) + aginah(out, weeks, put, settings, root, S)
-            + subtitles(out, weeks, put, settings) + music(out, weeks, put, settings, root, S, send)
+            + subtitles(out, weeks, put, settings)
+            + (music(out, weeks, put, settings, root, S, send) if music_gate else [])
             + aginah_gates(out, put, settings, slides))
 
 

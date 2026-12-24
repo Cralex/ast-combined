@@ -35,7 +35,8 @@ LOOP_HOOK = 0x856C       # LDA $0021 : AND #$0010 (6 bytes) : BEQ : JMP $8610 (S
 NEW_START = 0x8610       # START: weekswitch's new-file stub, then the file is made
 KEY_TEST = 0x8577        # the character row's direction test (tools/mascots.py)
 LOOP = 0x8569            # JSR $8800 (tilemap upload, frame wait)
-MENU_BASE = None         # file offset of $A4:8000, set by install (its hook hides find_menu's bytes)
+MENU_BASE = None         # file offset of $A4:8000, set by install (its hook hides find_menus' bytes)
+MENU_BASES = []          # every copy's (MENU_BASE is the first)
 
 # 6 wide, 1 inside, 7 outline, like the font's other letters
 GLYPHS = {
@@ -93,33 +94,38 @@ def cell(row, col):
     return 0x7F0000 + row * 64 + col * 2
 
 
-def find_menu(out):
-    """File offset of $A4:8000 in the image (the one copy of the menu bank)."""
+def find_menus(out):
+    """File offsets of $A4:8000 in the image: one copy of the menu bank, or one per week where the
+    weeks' copies differ (tools/msu.py's dub)."""
     loop = bytes.fromhex('200088ad2100291000f0034c1086')   # JSR $8800 : LDA $0021 : AND #$0010 : BEQ : JMP $8610
-    i = out.find(loop)
-    assert i >= 0 and out.find(loop, i + 1) < 0, 'menu loop'
-    assert i & 0xFFFF == LOOP
-    return i - (LOOP - 0x8000)
+    found, i = [], out.find(loop)
+    while i >= 0:
+        assert i & 0xFFFF == LOOP, 'menu loop'
+        found.append(i - (LOOP - 0x8000))
+        i = out.find(loop, i + 1)
+    assert found, 'menu loop'
+    return found
 
 
 def install(out, alloc, draw, read=None, langs=('en',)):
     """alloc(size) -> (file offset, CPU address); draw: tools/mascots.py's character row
     routine (JSL, A = character); read: the language read routine (tools/optionspage.py's
     make_read) and langs its languages. Returns the hook's CPU address."""
-    global MENU_BASE
+    global MENU_BASE, MENU_BASES
     fnt = font()
-    base = MENU_BASE = find_menu(out)
+    MENU_BASES = find_menus(out)
+    MENU_BASE = MENU_BASES[0]
     cpu = lambda o: ((0x80 | o >> 16) if o < 0x400000 else ((o - 0x400000) >> 16)) << 16 | (o & 0xFFFF)
-    a4 = cpu(base) & 0xFF0000
-    tiles = base + 0x1000                  # $A4:9000: the menu's tiles
-    for i, c in enumerate(GLYPHS):
-        o = tiles + 32 * (GLYPH_TILE + i)
-        assert not any(out[o:o + 32]), f'tile ${GLYPH_TILE + i:02X} is not blank'
-        out[o:o + 32] = tile_4bpp(GLYPHS[c])
-    for i, c in enumerate(UMLAUTS):
-        o = tiles + 32 * (UMLAUT_TILE + i)
-        assert not any(out[o:o + 32]), f'tile ${UMLAUT_TILE + i:02X} is not blank'
-        out[o:o + 32] = tile_4bpp(UMLAUTS[c])
+    for base in MENU_BASES:
+        tiles = base + 0x1000              # $A4:9000: the menu's tiles
+        for i, c in enumerate(GLYPHS):
+            o = tiles + 32 * (GLYPH_TILE + i)
+            assert not any(out[o:o + 32]), f'tile ${GLYPH_TILE + i:02X} is not blank'
+            out[o:o + 32] = tile_4bpp(GLYPHS[c])
+        for i, c in enumerate(UMLAUTS):
+            o = tiles + 32 * (UMLAUT_TILE + i)
+            assert not any(out[o:o + 32]), f'tile ${UMLAUT_TILE + i:02X} is not blank'
+            out[o:o + 32] = tile_4bpp(UMLAUTS[c])
 
     def put(make, *args):
         size = len(make(0x808000, *args))
@@ -175,7 +181,7 @@ def install(out, alloc, draw, read=None, langs=('en',)):
         a('s2:', 0xA9, 0x60, 0x8D, 0x43, 0x21, 0xA9, 0x00); a.long(0x8F, 0x7FFFC3)
         a('s3:')
 
-    def hook(org):                   # from $A4:856C, 16-bit M/X
+    def hook(org, a4):               # from $A4:856C (the copy in bank a4), 16-bit M/X
         a = Asm(org)
         a(0xE2, 0x30)
         a.long(0xAF, PAGE); a((BNE, 'opts'))
@@ -207,8 +213,11 @@ def install(out, alloc, draw, read=None, langs=('en',)):
         a.long(0xBF, bits); a.long(0x4F, OP.SEL); a.long(0x8F, OP.SEL); a((JMP, 'redraw'))
         return a.done()
     bits = put(lambda org: bytes(b for _, b in ITEMS))
-    h = put(hook)
-    o = base + (LOOP_HOOK - 0x8000)
-    assert bytes(out[o:o + 6]) == bytes.fromhex('ad2100291000'), 'menu START test'
-    out[o:o + 6] = b'\x5c' + h.to_bytes(3, 'little') + b'\xea\xea'
-    return h
+    first = None
+    for base in MENU_BASES:
+        h = put(hook, cpu(base) & 0xFF0000)
+        first = first or h
+        o = base + (LOOP_HOOK - 0x8000)
+        assert bytes(out[o:o + 6]) == bytes.fromhex('ad2100291000'), 'menu START test'
+        out[o:o + 6] = b'\x5c' + h.to_bytes(3, 'little') + b'\xea\xea'
+    return first

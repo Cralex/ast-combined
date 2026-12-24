@@ -2377,8 +2377,7 @@ image) and hooks the patch's sites in every week's copy:
 - the title's two waits (`$A8:86D9`, `$A8:88F8`) as the patch has them.
 
 `--msu` with a Japanese title screen is refused (both change `$A8`'s title code). Conn's English
-dub (`patches/ast_msu.zip`: the broadcast's voice track, title and menu tracks, an intro video)
-is not done yet: it rewrites far more (the intro, the broadcast clock, menus, text).
+dub is `--msu dub` (5ap). `tools/msu_pack.py spc IMAGE DIR...` names Conn's tracks for the image.
 
 **Checks.** Each week booted, 45,000 frames (the intro played through, then into play by
 pressing through the menus), the image against the original week with Conn's patch, both with
@@ -2389,6 +2388,58 @@ image and the patched original change between slides and title on the same frame
 MSU-1 files the image sends the songs to the sound chip (slide song `$10` at the same frame).
 The English image is unchanged. Found on the way: a hook written as 4 bytes over a 5-byte slice
 shortened the whole image; the builder now checks the image size before writing.
+
+## 5ap. MSU-1 build: Conn's English dub (2026-12-24)
+
+`build_merged.py --msu dub` (image `..._msudub.sfc`) lays Conn's English dub
+(`patches/ast_msu.zip`, `ast_w{N}_msu1.ips`) over each week before the merge, as the picture
+builds do with their pictures. On MSU-1 the broadcast's voices, the title and menu tracks and the
+intro video play. Without MSU-1 files it behaves as Conn's patched weeks do.
+
+**Files.** `tools/msu_pack.py dub IMAGE DIR...` makes the image's files from Conn's download
+(any of the four weeks found in DIR): week N's track t becomes `IMAGE-{N*10+t}.pcm` (hard links,
+no copy), and `IMAGE.msu` holds `ASTV`, each week's offset, then the four videos.
+
+**How** (`tools/msu.py`, `Dub`):
+- **Union.** Where the weeks' patches write into bytes that are zero in every week (and no other
+  week's patch writes there), every week gets those bytes, so banks stay shareable (1,424
+  bytes); in `$BE` also where the weeks' data is identical and not code.
+- **Code.** The patch's code (and the logged instructions it changes) is traced afresh from its
+  entries (each change, the intro's JML at `$C1:F015`, the reset at `$A4:84F0`, the IRQ at
+  `$C1:F640`), so the merge relocates it like the game's own code. Each week's reset and IRQ
+  handlers are set to the dub's.
+- **Track numbers.** `LDA #t : STA $2004` sites become a JSL to a stub in `$A4` that adds the
+  running week's base (week*10); in `$A0` and the video player the number is written in place.
+- **Video.** The player's seek (`$C1:F41A`) calls a routine at `$C1:F780` that reads the `.msu`
+  header and seeks to the running week's video (to 0 without the header).
+- **Left out:** the patch's vector stubs (`$80:FFA6`, done by the builder) and its subtitles
+  switch (`$B8:8184`): our SUBTITLES setting does that, off by default in this build. The ending
+  stays the dub's (no slides with text; Conn's `enable_sublines` patch also changes `$9C` and
+  `$82`, not taken).
+- **Options.** MUSIC (no music in play) is hidden on the OPTIONS page and its gate isn't
+  installed: the broadcast's voice track has its own music. Languages stay: other languages
+  show their own text over the English voices. Timeless is built as usual (not tested with the
+  dub's voice track). Conn's disable_video patch isn't offered.
+- The dub's file menu code differs per week in `$A4`, so the low weeks keep their own `$A4`;
+  the menu modules (new-game page, OPTIONS page, mascots, menu font) now patch every copy of
+  the menu.
+
+**Found on the way.** The video player keeps a DMA source bank in `$000A`; the builder took
+`$0A` as a bank variable for the whole program and rewrote the HUD's `LDA #$C2 : STA $0A` (the
+heart row's table, `$8A:E80B`) to `$42`: week 4 had no hearts. Scratch bytes `$00`-`$0F` now count
+as bank variables only in the ROM bank where they were seen holding one. The intro's return to
+the game (`fastrom.RETURN`) allows the dub's `STZ $2006` before its JML.
+
+**Checks.** Each week booted, against the original week with Conn's patch, both with test
+tracks and an 8 MB `.msu`:
+- Without input: reset writes, the video seek (frame 301), the first track (557), the skip
+  (813), the title track (903) and the attract loop the same frame for frame.
+- Pressing through to play (42,000 frames): the same tracks in the same order (2, 0, 1, 2, 0,
+  1, 2, 3, 4) within 4 frames, except track 4, 200 frames later (our new-game page); the hearts
+  drawn in all four weeks.
+- Without MSU-1 files, without input: both run the same video/title loop with the same writes.
+- The `.msu` header: the seek goes to the week's offset (tested at `$00100000`).
+The English and SPC replacement images are unchanged. 40 of 64 windows used.
 
 ## 5. Next steps
 
@@ -2412,7 +2463,7 @@ shortened the whole image; the builder now checks the image size before writing.
    enemies, Maple, green Aginah, subtitles and the music in play (5al), cartridge settings on the
    OPTIONS page (5ah, 5ai, 5aj; green Aginah also in the slideshows, 5am); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
    and lines in every language (5ak); French and German picture builds, the Japanese title screens (5an); an MSU-1 build with Conn's
-   SPC replacement (5ao; his English dub next). Mascots:
+   SPC replacement (5ao) or his English dub (5ap). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

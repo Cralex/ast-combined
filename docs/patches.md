@@ -75,7 +75,7 @@ palettes load, chosen by a byte in the save file (like the dungeon set).
 | Patch | Weeks | Differs per week | Where | Notes |
 |---|---|---|---|---|
 | MSU-1 SPC replacement (Conn; Official and MQ zips, same bytes) | 1–4 | ~500 (code at `$FB:F300`) | `$80` (NMI), `$A4`, `$A8`, slide programs | A build option in the merged image, `--msu spc` (merge-plan 5ao) |
-| MSU-1 English dub (Conn) | 1–4 | 2.5–3.8 KB | `$80`, `$82`, `$9C`, `$A0`, `$A4`, `$A6`, `$A8`, `$B8`, `$BC` (text), `$BE`, an intro video player in `$C1:F000` | Not yet in the merged image |
+| MSU-1 English dub (Conn) | 1–4 | 2.5–3.8 KB | `$80`, `$82`, `$9C`, `$A0`, `$A4`, `$A6`, `$A8`, `$B8`, `$BC` (text), `$BE`, an intro video player in `$C1:F000` | A build option, `--msu dub` (merge-plan 5ap); files named with `tools/msu_pack.py dub` |
 
 ## Conflicts
 

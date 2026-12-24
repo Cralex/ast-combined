@@ -267,6 +267,10 @@ class Week:
         if PICTURES:                         # a picture build: the language's pictures (tools/pictures.py)
             rom = PICTURES.apply(week, rom)
             PICTURES.mark_code(rom, cdl)    # code it replaces whole (Conn's title routine)
+        if DUB:                              # the MSU-1 dub, laid over the week (tools/msu.py)
+            orig, rom = rom, DUB.apply(week, rom)
+            cdl = bytearray(cdl)
+            _, left, _ = DUB.mark_code(week, rom, orig, cdl)
         seeds = [(b * 0x8000 + 0x7000, D.MF | D.XF) for b in range(0x40, 0x80)
                  if rom[b * 0x8000 + 0x7000:b * 0x8000 + 0x7003] == SIG]
         if week == 4:
@@ -408,7 +412,14 @@ def patch(W, out, counts):
 
     # RAM variables that hold a bank: loaded and then stored as a DMA source bank ($43x4), a
     # pointer's bank byte, or pulled into DB (e.g. $1E7E: set from $8C:E375,X, used at $80:8BC2).
-    bankvars = set()
+    # Scratch bytes ($00-$0F) count only in the ROM bank where they were seen holding a bank:
+    # the MSU-1 dub's video code keeps a DMA source bank in $000A, which the HUD uses as a
+    # pointer's low byte ($8A:E80B LDA #$C2 : STA $0A).
+    bankvars, scratch = set(), {}
+
+    def is_bankvar(v, pc):
+        return v in bankvars or pc >> 15 in scratch.get(v, ())
+
     for k, (pc, f, op, m, mode, length, operand) in enumerate(ins):
         if m not in ('STA', 'PHA') or k == 0:
             continue
@@ -421,7 +432,9 @@ def patch(W, out, counts):
         for j in range(k - 1, max(k - 4, -1), -1):
             mj, modej, oj = ins[j][3], ins[j][4], ins[j][6]
             if mj == 'LDA':
-                if modej in ('abs', 'dp') and oj is not None and oj < 0x2000 and oj not in sinks:
+                if modej in ('abs', 'dp') and oj is not None and oj < 0x10:
+                    scratch.setdefault(oj, set()).add(pc >> 15)
+                elif modej in ('abs', 'dp') and oj is not None and oj < 0x2000 and oj not in sinks:
                     bankvars.add(oj)
                 elif modej == 'long' and oj is not None and oj >> 16 in (0x7E, 0x7F) and oj & 0xFFFF < 0x2000:
                     bankvars.add(oj & 0xFFFF)
@@ -430,6 +443,8 @@ def patch(W, out, counts):
                 break
     if bankvars:
         print(f'  week {W.week} bank variables in RAM: ' + ' '.join(f'${v:04X}' for v in sorted(bankvars)))
+    for v in sorted(scratch):
+        print(f'  week {W.week} bank variable ${v:04X} in ' + ' '.join(f'${D.lorom_snes(b << 15) >> 16:02X}' for b in sorted(scratch[v])))
     for k, (pc, f, op, m, mode, length, operand) in enumerate(ins):
         intro = (pc >> 15) >= 0x40
         if m == '???':
@@ -511,7 +526,7 @@ def patch(W, out, counts):
                         elif intro and (o2 & 0xF) == 2 and operand >= 0x8000:
                             put(pc, length, operand - 0x8000); note('slideshow DMA address')
                         break
-                    if o2 in bankvars and mode2 in ('dp', 'abs'):
+                    if is_bankvar(o2, pc) and mode2 in ('dp', 'abs'):
                         v = operand & 0xFF
                         nb = W.bank(v)
                         if nb is not None and nb != v:
@@ -573,7 +588,7 @@ def patch(W, out, counts):
             if mode not in ('dp', 'abs') or operand is None:
                 continue
             wide = not (f & (D.MF if m == 'STA' else D.XF))
-            if operand in bankvars or (mode == 'abs' and 0x4300 <= operand < 0x4380 and operand & 0xF == 4):
+            if is_bankvar(operand, pc) or (mode == 'abs' and 0x4300 <= operand < 0x4380 and operand & 0xF == 4):
                 byte = 0
             elif mode == 'dp' and bank_sink(k, operand):
                 byte = 0
@@ -1377,7 +1392,8 @@ QUICK = False                                               # main --quick-end
 BOOT = None                                                 # main --boot: always start that week
 OPTIONS = 0                                                 # main --options: a new file's options (testing)
 PICTURES = None                                             # main --pictures: a pictures.Overlay
-MSU = None                                                  # main --msu: 'spc' (tools/msu.py)
+MSU = None                                                  # main --msu: 'spc' or 'dub' (tools/msu.py)
+DUB = None                                                  # main --msu dub: an msu.Dub
 STORE_WINDOWS = []                                          # windows the store went on in (build)
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
 
@@ -1638,7 +1654,7 @@ def build(W4, lows, hooked, pack):
             o = W.file_offset(n * 0x8000)
             if not pack or W.k == 0:            # the first low week's slide banks are its own
                 out[o:o + 0x8000] = scratch[o:o + 0x8000]
-            elif W.rom[n * 0x8000 + 0x7000:n * 0x8000 + 0x7003] == SIG:
+            elif W.rom[n * 0x8000 + 0x7000:n * 0x8000 + 0x7003] == SIG or DUB and n == DUB.VIDEO[0] >> 16 & 0x7F:
                 out[o + 0x7000:o + 0x8000] = scratch[o + 0x7000:o + 0x8000]   # the program only
     out[0x400000 + VECTORS:0x410000] = W4.rom[VECTORS - 0x8000:0x8000]
     taken = {w for w in lows[0].occ if w < 0x40} if lows else set()
@@ -1700,6 +1716,9 @@ def build(W4, lows, hooked, pack):
     resets, nmis, irqs = {4: 0x808000}, {4: 0x80814A}, {4: 0x80835D}
     for W in lows:
         resets[W.week], nmis[W.week], irqs[W.week] = (W.address(a) for a in (0x808000, 0x80814A, 0x80835D))
+    if DUB:                                  # Conn's: MSU-1 stopped at reset, the video's IRQ
+        for W in [W4] + lows:
+            resets[W.week], irqs[W.week] = W.address(DUB.RESET), W.address(DUB.IRQ)
     ends = [W.file_offset(D.lorom_pc(WS.END_SITE)) for W in lows]
     default = 1 if any(W.week == 1 for W in lows) else (lows[0].week if lows else 4)
     import mascots as MC
@@ -1768,11 +1787,11 @@ def main():
     ap.add_argument('--quick-end', action='store_true', help='testing: every week ends about a minute into play (tools/weekswitch.py)')
     ap.add_argument('--options', help='testing: options a new file starts with, e.g. mq,bosses (tools/options.py)')
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
-    ap.add_argument('--msu', choices=['spc'], help="MSU-1 songs: Conn's MSU-1 SPC replacement (tools/msu.py)")
+    ap.add_argument('--msu', choices=['spc', 'dub'], help="MSU-1: Conn's SPC replacement or English dub (tools/msu.py)")
     ap.add_argument('--pictures', choices=['fr', 'de', 'ja-conn', 'ja-darkshade'], help="one language's slideshows, end-of-week screens and week card, or a Japanese title screen, and that language by default (tools/pictures.py)")
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
-    global FASTROM, BOOT, QUICK, OPTIONS, PICTURES, MSU
+    global FASTROM, BOOT, QUICK, OPTIONS, PICTURES, MSU, DUB
     import options as OP
     OPTIONS = OP.parse(a.options)
     QUICK = a.quick_end
@@ -1787,6 +1806,11 @@ def main():
     MSU = a.msu
     if MSU and a.pictures and a.pictures.startswith('ja-'):
         sys.exit('--msu: not with a Japanese title screen (both change the title routine in $A8)')
+    if MSU == 'dub':
+        import msu as MS
+        import optionspage as OPG
+        DUB = MS.Dub(ROOT)
+        OPG.configure(hide=OPG.NOMUSIC, default=OPG.NOSUBS)   # the broadcast's track has the music; subtitles off as Conn's
     if a.pictures:
         import pictures as PIC
         PICTURES = PIC.Overlay(a.pictures, ROOT)
@@ -2015,13 +2039,13 @@ def main():
                 print('languages: ' + line)
         # Maple, green Aginah, subtitles, music: settings on the OPTIONS page (tools/looks.py)
         send = None
-        if MSU:                              # MSU-1 songs (tools/msu.py)
+        if MSU == 'spc':                     # MSU-1 songs (tools/msu.py)
             import msu as MS
             send, lines = MS.install(out, [W4] + lows, alloc_st, ROOT, st)
             for line in lines:
                 print('msu: ' + line)
         import looks as LK
-        for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT, st, send):
+        for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT, st, send, music_gate=not DUB):
             print('looks: ' + line)
         if STORE_WINDOWS:
             print('slide area full: the store went on in window(s) ' + ' '.join(f'${w:02X}' for w in STORE_WINDOWS)

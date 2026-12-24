@@ -168,14 +168,14 @@ def install(out, alloc, langs, settings, read):
     """langs: the language codes built in, English first; settings: settings_stub's routine;
     read: make_read's routine. Returns the CHANGE slot."""
     fnt = NG.font()
-    base = NG.MENU_BASE
-    assert base is not None, 'newgame.install first'
-    a4 = (((0x80 | base >> 16) if base < 0x400000 else ((base - 0x400000) >> 16)) << 16)
-    tiles = base + 0x1000
-    for t, rows in MARKS.items():
-        o = tiles + 32 * t
-        assert not any(out[o:o + 32]), f'tile ${t:02X} is not blank'
-        out[o:o + 32] = NG.tile_4bpp(rows)
+    assert NG.MENU_BASES, 'newgame.install first'
+    bank = lambda base: (((0x80 | base >> 16) if base < 0x400000 else ((base - 0x400000) >> 16)) << 16)
+    for base in NG.MENU_BASES:            # every copy of the menu bank (one per week in the MSU-1 dub)
+        tiles = base + 0x1000
+        for t, rows in MARKS.items():
+            o = tiles + 32 * t
+            assert not any(out[o:o + 32]), f'tile ${t:02X} is not blank'
+            out[o:o + 32] = NG.tile_4bpp(rows)
     n = len(langs)
 
     def put(make):
@@ -257,7 +257,7 @@ def install(out, alloc, langs, settings, read):
         return a.done()
     f_page = put(draw_page)
 
-    def keys(org):                    # from $A4:89A1, 16-bit M/X; every frame of the menu
+    def keys(org, a4):                # from $A4:89A1 (the copy in bank a4), 16-bit M/X; every frame of the menu
         a = Asm(org)
         a(0xE2, 0x30)
         a.long(0xAF, STATE); a((BEQ, 'menu'), (JMP, 'page'))
@@ -317,18 +317,28 @@ def install(out, alloc, langs, settings, read):
         fairy(a, ITEM_ROWS, CURSOR_COL, menu_cells)
         a((JMP, 'snd'))
         return a.done()
-    f_keys = put(keys)
-
-    # ERASE one row up (row 19), OPTIONS under it, and the hooks
-    o = base + (DRAW_ERASE - 0x8000)
-    for k in range(8):
-        ins = out[o + 6 * k:o + 6 * k + 6]
-        assert ins[0] == 0xA9 and ins[2] == 0x8F and ins[3:6] == bytes([0x20 + 2 * k, 0x05, 0x7F]), f'ERASE {k}'
-        out[o + 6 * k + 3:o + 6 * k + 5] = (cell(ITEM_ROWS[1], TEXT_COL + k) & 0xFFFF).to_bytes(2, 'little')
-    o = base + (INIT_END - 0x8000)
-    assert bytes(out[o:o + 6]) == bytes.fromhex('a9008fffff7e'), 'menu init'
-    out[o:o + 6] = b'\x22' + f_init.to_bytes(3, 'little') + b'\xea\xea'
-    o = base + (KEYS - 0x8000)
-    assert bytes(out[o:o + 11]) == bytes.fromhex('ad2100291000f0034c408a'), 'menu keys'
-    out[o:o + 11] = b'\x5c' + f_keys.to_bytes(3, 'little') + b'\xea' * 7
+    for base in NG.MENU_BASES:
+        f_keys = put(lambda org, a4=bank(base): keys(org, a4))
+        # ERASE one row up (row 19), OPTIONS under it, and the hooks
+        o = base + (DRAW_ERASE - 0x8000)
+        for k in range(8):
+            ins = out[o + 6 * k:o + 6 * k + 6]
+            assert ins[0] == 0xA9 and ins[2] == 0x8F and ins[3:6] == bytes([0x20 + 2 * k, 0x05, 0x7F]), f'ERASE {k}'
+            out[o + 6 * k + 3:o + 6 * k + 5] = (cell(ITEM_ROWS[1], TEXT_COL + k) & 0xFFFF).to_bytes(2, 'little')
+        o = base + (INIT_END - 0x8000)
+        assert bytes(out[o:o + 6]) == bytes.fromhex('a9008fffff7e'), 'menu init'
+        out[o:o + 6] = b'\x22' + f_init.to_bytes(3, 'little') + b'\xea\xea'
+        o = base + (KEYS - 0x8000)
+        assert bytes(out[o:o + 11]) == bytes.fromhex('ad2100291000f0034c408a'), 'menu keys'
+        out[o:o + 11] = b'\x5c' + f_keys.to_bytes(3, 'little') + b'\xea' * 7
     return change
+
+
+def configure(hide=0, default=0):
+    """A build without some settings (hide: their bits; the page shows one line fewer each) or
+    with other values on a fresh cartridge (default: bits set). Before the page is made."""
+    global TOGGLES, TOGGLE_ROWS, LINES, DEFAULT
+    TOGGLES = tuple(t for t in TOGGLES if not t[1] & hide)
+    TOGGLE_ROWS = TOGGLE_ROWS[:len(TOGGLES)]
+    LINES = (LANG_ROW,) + TOGGLE_ROWS + (BACK_ROW,)
+    DEFAULT = (DEFAULT | default) & ~hide

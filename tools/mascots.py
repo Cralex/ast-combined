@@ -327,29 +327,35 @@ def install(out, alloc, windows, rom4, root, options=0):
         a.long(0x5C, back)                                  # JSR $8840 (sound) : JMP $856C
         return a.done()
 
+    # each copy of the new-game page's code (the low weeks keep their own $A4 where it differs:
+    # tools/msu.py's dub)
     s = find_all(out, rb'\xa9\x19\x8f\x20\x04\x7f\xa9\x22\x8f\x22\x04\x7f')
-    assert len(s) == 1, 'BOY / GIRL drawing'
-    org = cpu_of(s[0])
-    assert out[s[0] + 0x42:s[0] + 0x48] == b'\xa9\x00\x8f\xfe\xff\x7e', 'LDA #0 : STA $7EFFFE'
-    out[s[0]:s[0] + 7] = b'\x22' + put_code(init).to_bytes(3, 'little') + b'\x4c' + ((org + 0x42) & 0xFFFF).to_bytes(2, 'little')
+    assert s, 'BOY / GIRL drawing'
+    for x in s:
+        org = cpu_of(x)
+        assert out[x + 0x42:x + 0x48] == b'\xa9\x00\x8f\xfe\xff\x7e', 'LDA #0 : STA $7EFFFE'
+        out[x:x + 7] = b'\x22' + put_code(init).to_bytes(3, 'little') + b'\x4c' + ((org + 0x42) & 0xFFFF).to_bytes(2, 'little')
     s = find_all(out, rb'\xe2\x30\xaf\xfe\xff\x7e\xc9\x00\xd0\x07\x1a')
-    assert len(s) == 1, 'BOY / GIRL toggle'
-    back = out.find(b'\x20\x40\x88\x4c\x6c\x85', s[0])
-    assert 0 < back - s[0] < 0x50, 'toggle exit'
-    out[s[0]:s[0] + 4] = b'\x5c' + put_code(cycle, cpu_of(back)).to_bytes(3, 'little')
+    assert s, 'BOY / GIRL toggle'
+    for x in s:
+        back = out.find(b'\x20\x40\x88\x4c\x6c\x85', x)
+        assert 0 < back - x < 0x50, 'toggle exit'
+        out[x:x + 4] = b'\x5c' + put_code(cycle, cpu_of(back)).to_bytes(3, 'little')
     s = [x for x in find_all(out, rb'\xad\x21\x00\x29.\x00\xd0\x02\x80') if cpu_of(x) & 0xFFFF == 0x8577]
-    assert len(s) == 1, 'BOY / GIRL key test'
-    out[s[0] + 4] = 0x0F                                      # Up, Down, Left, Right
+    assert s, 'BOY / GIRL key test'
+    for x in s:
+        out[x + 4] = 0x0F                                     # Up, Down, Left, Right
 
     # the file's head: file menu ($A4:8714), continue screen ($A6:8516, $A6:8ED0)
     for pat, cell, skip, what in ((rb'\xaf\x1c\x60\xa0\xc9\x00\xf0\x1a\xa9\x0f\x8f\x48\x03\x7f', 0x7F0348, 0x3A, '$A4:8714'),
                                   (rb'\xaf\x1c\x60\xa0\xc9\x01\xf0\x1a\xa9\x0b\x8f\x58\x03\x7f', 0x7F0358, 0x3A, '$A6:8516'),
                                   (rb'\xaf\x1c\x60\xa0\xc9\x01\xf0\x1a\xa9\x0b\x8f\x18\x04\x7f', 0x7F0418, 0x3A, '$A6:8ED0')):
         s = find_all(out, pat)
-        assert len(s) == 1, what
-        org = cpu_of(s[0])
-        out[s[0]:s[0] + 7] = b'\x22' + put_code(file_icon, cell, SRAM_SEX).to_bytes(3, 'little') \
-            + b'\x4c' + ((org + skip) & 0xFFFF).to_bytes(2, 'little')
+        assert s, what
+        for x in s:
+            org = cpu_of(x)
+            out[x:x + 7] = b'\x22' + put_code(file_icon, cell, SRAM_SEX).to_bytes(3, 'little') \
+                + b'\x4c' + ((org + skip) & 0xFFFF).to_bytes(2, 'little')
     return f_draw, (f'mascots: {len(chars)} characters, {NEW_SHEETS} sheets in windows '
             + ' '.join(f'${x:02X}' for x in windows[:NEW_SHEETS])
             + f', {n} sheet lookups, {2 * n} palette lookups and copies')
