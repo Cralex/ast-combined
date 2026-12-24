@@ -1377,6 +1377,7 @@ QUICK = False                                               # main --quick-end
 BOOT = None                                                 # main --boot: always start that week
 OPTIONS = 0                                                 # main --options: a new file's options (testing)
 PICTURES = None                                             # main --pictures: a pictures.Overlay
+MSU = None                                                  # main --msu: 'spc' (tools/msu.py)
 STORE_WINDOWS = []                                          # windows the store went on in (build)
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
 
@@ -1767,10 +1768,11 @@ def main():
     ap.add_argument('--quick-end', action='store_true', help='testing: every week ends about a minute into play (tools/weekswitch.py)')
     ap.add_argument('--options', help='testing: options a new file starts with, e.g. mq,bosses (tools/options.py)')
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
+    ap.add_argument('--msu', choices=['spc'], help="MSU-1 songs: Conn's MSU-1 SPC replacement (tools/msu.py)")
     ap.add_argument('--pictures', choices=['fr', 'de', 'ja-conn', 'ja-darkshade'], help="one language's slideshows, end-of-week screens and week card, or a Japanese title screen, and that language by default (tools/pictures.py)")
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
-    global FASTROM, BOOT, QUICK, OPTIONS, PICTURES
+    global FASTROM, BOOT, QUICK, OPTIONS, PICTURES, MSU
     import options as OP
     OPTIONS = OP.parse(a.options)
     QUICK = a.quick_end
@@ -1782,6 +1784,9 @@ def main():
     if None in weeks or len(set(weeks)) != len(weeks) or not all(w in (1, 2, 3) for w in weeks) or len(weeks) > 3:
         sys.exit('give --week N or --weeks N,M,... (weeks 1-3, each once)')
     pack = not a.no_pack_slides
+    MSU = a.msu
+    if MSU and a.pictures and a.pictures.startswith('ja-'):
+        sys.exit('--msu: not with a Japanese title screen (both change the title routine in $A8)')
     if a.pictures:
         import pictures as PIC
         PICTURES = PIC.Overlay(a.pictures, ROOT)
@@ -2009,8 +2014,14 @@ def main():
                                 subs=(LANG_SETUP['settings'], OPG.NOSUBS), chained=SW.CHAINED):
                 print('languages: ' + line)
         # Maple, green Aginah, subtitles, music: settings on the OPTIONS page (tools/looks.py)
+        send = None
+        if MSU:                              # MSU-1 songs (tools/msu.py)
+            import msu as MS
+            send, lines = MS.install(out, [W4] + lows, alloc_st, ROOT, st)
+            for line in lines:
+                print('msu: ' + line)
         import looks as LK
-        for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT, st):
+        for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT, st, send):
             print('looks: ' + line)
         if STORE_WINDOWS:
             print('slide area full: the store went on in window(s) ' + ' '.join(f'${w:02X}' for w in STORE_WINDOWS)
@@ -2033,6 +2044,8 @@ def main():
               + (f'; {len(bad)} differ: ' + ' '.join(f'{w}:${a:06X}={g:02X}/{e:02X}' for w, a, g, e in bad[:40]) if bad else ''))
         if bad:
             sys.exit('pictures: bytes differ')
+    # a slice assignment of the wrong length shifts everything after it
+    assert len(out) == (0xC00000 if os.environ.get('OVERFLOW') else 0x800000), f'image size {len(out):X}'
     # header: CPU $00:FFC0 (ExHiROM) and the old LoROM spot in week 4's bank $80
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x15] = 0x35
@@ -2042,7 +2055,7 @@ def main():
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x1C:base + 0x20] = (s ^ 0xFFFF).to_bytes(2, 'little') + s.to_bytes(2, 'little')
     tag = ''.join(str(w) for w in weeks)
-    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + (f'_{a.pictures}' if a.pictures else '') + '.sfc'
+    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + (f'_{a.pictures}' if a.pictures else '') + (f'_msu{a.msu}' if a.msu else '') + '.sfc'
     open(path, 'wb').write(out)
     # sidecar for the test sweeps: each week's mode dispatcher and room hook in this image
     # (they move whenever the window banks are reassigned)

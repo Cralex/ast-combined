@@ -101,9 +101,10 @@ def slide_of(rom, b):
     return [t[i:i + SL.TILE] for i in range(0, SL.TILES * SL.TILE, SL.TILE)], bytes(rom[m:m + 0xC00])
 
 
-def install(out, weeks, alloc, settings, root, slides=None):
+def install(out, weeks, alloc, settings, root, slides=None, send=None):
     """weeks: [W4] + lows; settings: optionspage.settings_stub's routine; slides: slides.pack's
-    statistics (the second versions to gate). Report lines."""
+    statistics (the second versions to gate); send: a routine the NMI's song requests go to
+    instead of the sound chip (tools/msu.py's newTrack). Report lines."""
     def put(make):
         n = len(make(0x808000))
         f, c = alloc(n)
@@ -113,7 +114,7 @@ def install(out, weeks, alloc, settings, root, slides=None):
         return c
     S = Sites(out, weeks)
     return (maple(out, weeks, put, settings, root, S) + aginah(out, weeks, put, settings, root, S)
-            + subtitles(out, weeks, put, settings) + music(out, weeks, put, settings, root, S)
+            + subtitles(out, weeks, put, settings) + music(out, weeks, put, settings, root, S, send)
             + aginah_gates(out, put, settings, slides))
 
 
@@ -279,15 +280,20 @@ def subtitles(out, weeks, put, settings):
     return ['subtitles: schedule reads at ' + ' '.join(f'${x:06X}' for x in where)]
 
 
-def music(out, weeks, put, settings, root, S):
-    # every song request that goes through $012C: the NMI's STA $2140 : STA $0133
+def music(out, weeks, put, settings, root, S, send=None):
+    # every song request that goes through $012C: the NMI's STA $2140 : STA $0133 (or, in an
+    # MSU-1 build, send: tools/msu.py's newTrack, which stores $0133 itself)
     def nmi(org):                           # JSL from the NMI, 8-bit A = the command
         a = Asm(org)
         a(0x48); a.long(0x22, settings); a(0x29, OPG.NOMUSIC, (BEQ, 'play'))
         a(0x68, 0xC9, 0xF0, (BCS, 'send'))                  # fade, volume, bank load: as they are
         a.long(0x8F, 0x7E0133); a(0x6B)                     # a song: taken as sent, not sent
         a('play:', 0x68)
-        a('send:'); a.long(0x8F, 0x002140); a.long(0x8F, 0x7E0133); a(0x6B)
+        a('send:')
+        if send:
+            a.long(0x5C, send)
+        else:
+            a.long(0x8F, 0x002140); a.long(0x8F, 0x7E0133); a(0x6B)
         return a.done()
     g = put(nmi)
     a0, old = MUSIC_NMI

@@ -2354,6 +2354,42 @@ the top). French: 122 KB left, 8 free windows; German: the store takes windows `
   at `04D` (with yet another value) and hangs at `04F`, so they are unstable entries like `051`
   before, not from this change. Unfinished chunks as before (weeks 1 and 2).
 
+## 5ao. MSU-1 build: Conn's SPC replacement (2026-12-24)
+
+`build_merged.py --msu spc` (image `..._msuspc.sfc`; `tools/msu.py`) adds Conn's MSU-1 SPC
+replacement (`patches/ast_msu_spc_rep.zip`; the Master Quest zip's patches are the same bytes):
+where the emulator or cartridge has MSU-1, each song plays as an MSU-1 track instead of the
+sound chip's (sound effects stay the sound chip's); without MSU-1 the image plays as the
+English one. The MSU-1 files are named after the image (`ast_merged_w312_msuspc.msu`,
+`ast_merged_w312_msuspc-N.pcm`); the track number is the game's song number, the same in every
+week, so one set of tracks serves all four weeks (Conn's download names them
+`bszelda_ast#-N.pcm`, per week; I couldn't check whether the weeks' sets differ).
+
+**How.** The patch's routines sit at `$FB:F300` of each week, a slide program bank only in week 4,
+so the builder writes them once in free space (from the patch's source in the zip, with long
+addressing for the MSU-1 registers and RAM, since the callers' data banks differ in the merged
+image) and hooks the patch's sites in every week's copy:
+- the NMI's song request (`$80:8174`) through the MUSIC setting's gate (`looks.music`, its
+  send path jumps to newTrack); the NMI's start (`$80:8158`) for the track start and fades;
+- the songs the title and file menu send themselves (`$A8:82A6`, `$A4:8378`) and the slide
+  programs' song starts the patch lists per week (7 a week, 28 in all; found in each placed
+  program near the original's offset, as the packer's upload rewrite can move code a little);
+- the title's two waits (`$A8:86D9`, `$A8:88F8`) as the patch has them.
+
+`--msu` with a Japanese title screen is refused (both change `$A8`'s title code). Conn's English
+dub (`patches/ast_msu.zip`: the broadcast's voice track, title and menu tracks, an intro video)
+is not done yet: it rewrites far more (the intro, the broadcast clock, menus, text).
+
+**Checks.** Each week booted, 45,000 frames (the intro played through, then into play by
+pressing through the menus), the image against the original week with Conn's patch, both with
+the same test tracks: the same tracks started in the same order (intro slide songs `$10`,
+`$11`, `$05`, ..., title `$0F`, file menu `$0B`, the first song in play `$06`), within two
+frames through the intro (later, the menus differ: our new-game page). Without input the
+image and the patched original change between slides and title on the same frames. Without
+MSU-1 files the image sends the songs to the sound chip (slide song `$10` at the same frame).
+The English image is unchanged. Found on the way: a hook written as 4 bytes over a 5-byte slice
+shortened the whole image; the builder now checks the image size before writing.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -2375,7 +2411,8 @@ the top). French: 122 KB left, 8 free windows; German: the store takes windows `
    always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
    enemies, Maple, green Aginah, subtitles and the music in play (5al), cartridge settings on the
    OPTIONS page (5ah, 5ai, 5aj; green Aginah also in the slideshows, 5am); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
-   and lines in every language (5ak); French and German picture builds, the Japanese title screens (5an). Mascots:
+   and lines in every language (5ak); French and German picture builds, the Japanese title screens (5an); an MSU-1 build with Conn's
+   SPC replacement (5ao; his English dub next). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.
