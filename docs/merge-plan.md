@@ -2253,7 +2253,11 @@ its tilemap compared with the original slide, or with the setting on the patched
   aren't gated, so they come from the jump (the hardware state it lands in), not the build;
   slides reached through the programs' own chaining after it (week 4: `$EF`, `$F5`, `$F7`)
   match completely.
-- Regression (`tools/mesen/verify.sh`, the Item Fix locksteps): see below.
+- Regression (`tools/mesen/verify.sh`, the Item Fix locksteps): rooms 144/144 in weeks 1-3;
+  week 4 lockstep and both Item Fix locksteps 1700/1700. The exit sweeps differ only in the usual
+  entries (week 3: 004, 01F, 051; week 1: 038, where the original hangs). Some exit chunks
+  ended with "the run did not finish" even with nothing else running (week 2: 3, week 3: 1,
+  week 1: 4), so their entries weren't compared (merged exits compared: 68, 79, 60 of 92).
 
 ## 5. Next steps
 
