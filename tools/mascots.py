@@ -25,7 +25,7 @@ What the byte chooses, and how each part is extended:
   colors 8-14 each patch recolors ($A4:8F10). At each screen's setup (screen off) a stub
   uploads all eight heads to tiles $60-$7F and the five patches' palettes to palettes 3-7
   (the screens load only 0-2), and the icon code draws the file's head from there.
-- New-game menu ($A4:8521 on): one row, < head NAME >; Up/Left and Down/Right cycle through the
+- New-game menu ($A4:8521 on): one row, < head NAME >, centred (columns 9-22); Up/Left and Down/Right cycle through the
   eight (the menu's key test takes all four directions). START stores the choice as before
   ($7EFFFE to $001C).
 """
@@ -46,7 +46,8 @@ BODY = {0x10: 0x9BCA6C, 0x18: 0x9BE326}                 # body palette blocks (5
 BODY_LEN = 150
 ICON_TILE = 0x60                                          # heads at $60-$7F, arrows at $5E/$5F
 ARROW_TILE = 0x5E
-NAME_ROW, NAME_COL, HEAD_COL, LEFT_COL, RIGHT_COL = 16, 16, 13, 11, 24
+NAME_ROW, NAME_COL, HEAD_COL, LEFT_COL, RIGHT_COL = 16, 14, 11, 9, 22   # centred: columns 9-22
+CLEAR_COLS = range(9, 25)                                 # rows 16-17: also where the game's BOY and cursor were
 NAME_LEN = 7
 DRAW = {}                # set by install: the draw routine and its name tables
 SRAM_SEX = 0xA0601C                                       # the file's $001C in the merged image
@@ -286,6 +287,11 @@ def install(out, alloc, windows, rom4, root, options=0):
     def draw(org):                   # A (low byte) = character: < head NAME > on the BOY row
         a = Asm(org)
         a(0x08, 0xE2, 0x30, 0x29, 0x07, 0x48)
+        a(0xA9, 0x00)
+        for r in (NAME_ROW, NAME_ROW + 1):
+            for c in CLEAR_COLS:
+                a.long(0x8F, 0x7F0000 + r * 64 + c * 2)
+        a(0x68, 0x48)                                       # A = character again
         head(a, row + HEAD_COL * 2)
         a(0xFA); a.long(0xBF, name_at); a(0xAA)             # X = character * NAME_LEN
         for i in range(NAME_LEN):

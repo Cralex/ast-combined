@@ -1761,7 +1761,7 @@ class Install:
         d = MC.DRAW
         do = self.image_of(d['draw'])
         head = b'\xbf' + d['name_at'].to_bytes(3, 'little') + b'\xaa'
-        i = bytes(self.out[do:do + 128]).find(head)
+        i = bytes(self.out[do:do + 512]).find(head)
         assert i > 0
         o = do + i
         loop = bytes(self.out[o + 5:o + 5 + 8 * MC.NAME_LEN])
