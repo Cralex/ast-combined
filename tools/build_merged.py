@@ -242,7 +242,8 @@ def intro_sounds(rom, cdl, week):
     if week == 1:
         return rom
     if 'w1' not in _SLIDES:
-        _SLIDES['w1'] = D.load(f'{ROOT}/bszelda_ast1.smc', sorted(glob.glob(f'{ROOT}/cdl/week1*.cdl')))
+        r1, c1 = D.load(f'{ROOT}/bszelda_ast1.smc', sorted(glob.glob(f'{ROOT}/cdl/week1*.cdl')))
+        _SLIDES['w1'] = (PICTURES.apply(1, r1) if PICTURES else r1), c1
     r1, c1 = _SLIDES['w1']
     rom = bytearray(rom)
     for bank in INTRO_SFX_BANKS:
@@ -263,6 +264,8 @@ class Week:
         self.place_all = False               # while building the scratch image: place every bank
         self.neutral = set()                 # routines (SNES addresses) callable in week 4's copy
         rom, cdl = D.load(f'{ROOT}/bszelda_ast{week}.smc', sorted(glob.glob(f'{ROOT}/cdl/week{week}*.cdl')))
+        if PICTURES:                         # a picture build: the language's pictures (tools/pictures.py)
+            rom = PICTURES.apply(week, rom)
         seeds = [(b * 0x8000 + 0x7000, D.MF | D.XF) for b in range(0x40, 0x80)
                  if rom[b * 0x8000 + 0x7000:b * 0x8000 + 0x7003] == SIG]
         if week == 4:
@@ -1372,6 +1375,8 @@ WITCH_LINE = "There's still a long way to go.\nCome back soon! Heeheehee."
 QUICK = False                                               # main --quick-end
 BOOT = None                                                 # main --boot: always start that week
 OPTIONS = 0                                                 # main --options: a new file's options (testing)
+PICTURES = None                                             # main --pictures: a pictures.Overlay
+STORE_WINDOWS = []                                          # windows the store went on in (build)
 DROPPED = set(range(0x11, 0x17)) | set(range(0x2A, 0x30))   # moved out by gfxsheets.py and rooms.py
 
 
@@ -1698,7 +1703,7 @@ def build(W4, lows, hooked, pack):
         import newgame as NG
         import lang as LG
         LANGS = ['en'] + [l for l in LG.SUPPORTED if l in LG.load(ROOT)]
-        read_lang = OPG.make_read(out, alloc_ws, LANGS)
+        read_lang = OPG.make_read(out, alloc_ws, LANGS, LANGS.index(PICTURES.choice) if PICTURES else 0)
         print(f'new-game options page: menu loop hook ${NG.install(out, alloc_ws, draw, read_lang, LANGS):06X}')
         # the OPTIONS page on the saved-file menu, and the cartridge's language (tools/optionspage.py)
         lang_change = OPG.install(out, alloc_ws, LANGS, settings, read_lang)
@@ -1744,9 +1749,10 @@ def main():
     ap.add_argument('--quick-end', action='store_true', help='testing: every week ends about a minute into play (tools/weekswitch.py)')
     ap.add_argument('--options', help='testing: options a new file starts with, e.g. mq,bosses (tools/options.py)')
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
+    ap.add_argument('--pictures', choices=['fr', 'de'], help="one language's slideshows, end-of-week screens and week card, and that language by default (tools/pictures.py)")
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
-    global FASTROM, BOOT, QUICK, OPTIONS
+    global FASTROM, BOOT, QUICK, OPTIONS, PICTURES
     import options as OP
     OPTIONS = OP.parse(a.options)
     QUICK = a.quick_end
@@ -1758,6 +1764,9 @@ def main():
     if None in weeks or len(set(weeks)) != len(weeks) or not all(w in (1, 2, 3) for w in weeks) or len(weeks) > 3:
         sys.exit('give --week N or --weeks N,M,... (weeks 1-3, each once)')
     pack = not a.no_pack_slides
+    if a.pictures:
+        import pictures as PIC
+        PICTURES = PIC.Overlay(a.pictures, ROOT)
     if not pack and len(weeks) > 1:
         sys.exit('--no-pack-slides works with one low week only')
     W4 = Week(4, False)
@@ -1848,8 +1857,13 @@ def main():
     if pack:
         import slides as SL
         import looks as LK
+        no_green = []
         st = SL.pack(out, [('4', W4.rom, W4.file_offset)] + [(str(W.week), W.rom, W.file_offset) for W in lows],
-                     variants=LK.aginah_slides([W4] + lows, ROOT))
+                     variants=LK.aginah_slides([W4] + lows, ROOT, bool(PICTURES), no_green))
+        if PICTURES:
+            print(f'pictures: {PICTURES.choice}; green Aginah left out of {len(no_green)} translated slides '
+                  '(the picture doesn\'t line up with the English one): '
+                  + ' '.join(f'{w}:${b | 0x80:02X}' for w, b in no_green))
         # graphics sheets: each low week uses week 4's copy of every identical sheet; its banks
         # $91-$96 are then unused (tools/gfxsheets.py)
         import gfxsheets as G
@@ -1882,11 +1896,28 @@ def main():
         import options as OP
         import bosses as BS
 
+        overflow = []
+
         def alloc_st(size):
             f = st['store'].alloc(size)
-            if f is None:
-                sys.exit('options: no free space in the slide area')
-            return f, SL.cpu(f)
+            if f is not None:
+                return f, SL.cpu(f)
+            # the slide area is full (a picture build's slides take more room): go on in the
+            # lowest free window (still all STP; the modules that take a whole window look
+            # for one from the top), reached at $00-$3F:8000
+            for r in overflow:
+                if r[1] - r[0] >= size:
+                    f = r[0]
+                    r[0] += size
+                    return f, ((f - 0x400000) >> 16) << 16 | (f & 0xFFFF)
+            for w in range(1, 0x40):
+                o = 0x400000 + w * 0x10000 + 0x8000
+                if out[o:o + 0x8000] == b'\xdb' * 0x8000 and size <= 0x8000:
+                    out[o:o + 0x8000] = bytes(0x8000)
+                    overflow.append([o, o + 0x8000])
+                    STORE_WINDOWS.append(w)
+                    return alloc_st(size)
+            sys.exit('options: no free space in the slide area or a free window')
         fo, read = alloc_st(len(OP.read_stub(0x808000)))
         out[fo:fo + len(OP.read_stub(read))] = OP.read_stub(read)
         if mq:
@@ -1963,6 +1994,11 @@ def main():
         import looks as LK
         for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT, st):
             print('looks: ' + line)
+        if STORE_WINDOWS:
+            print('slide area full: the store went on in window(s) ' + ' '.join(f'${w:02X}' for w in STORE_WINDOWS)
+                  + f", {sum(r[1] - r[0] for r in overflow) // 1024} KB left there")
+        free_windows = [w for w in range(1, 0x40) if out[0x400000 + w * 0x10000 + 0x8000:0x400000 + w * 0x10000 + 0x10000] == b'\xdb' * 0x8000]
+        print(f"space left: {st['store'].free() // 1024} KB in the slide area, {len(free_windows)} free windows")
         for W in [W4] + lows:
             bad = RM.check(out, W)
             if bad:
@@ -1973,6 +2009,12 @@ def main():
                   f"{r['layers'] - r['own']} of {r['layers']} layers shared, {r['own']} own "
                   f"({r['own_kb']} KB)")
 
+    if PICTURES:
+        n, bad = PICTURES.check(out, [W4] + lows)
+        print(f'pictures: {n} bytes of end-of-week screens and the week card in place'
+              + (f'; {len(bad)} differ: ' + ' '.join(f'{w}:${a:06X}' for w, a in bad[:12]) if bad else ''))
+        if bad:
+            sys.exit('pictures: bytes differ')
     # header: CPU $00:FFC0 (ExHiROM) and the old LoROM spot in week 4's bank $80
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x15] = 0x35
@@ -1982,7 +2024,7 @@ def main():
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x1C:base + 0x20] = (s ^ 0xFFFF).to_bytes(2, 'little') + s.to_bytes(2, 'little')
     tag = ''.join(str(w) for w in weeks)
-    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + '.sfc'
+    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + (f'_{a.pictures}' if a.pictures else '') + '.sfc'
     open(path, 'wb').write(out)
     # sidecar for the test sweeps: each week's mode dispatcher and room hook in this image
     # (they move whenever the window banks are reassigned)

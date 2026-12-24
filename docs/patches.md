@@ -50,6 +50,9 @@ palettes load, chosen by a byte in the save file (like the dungeon set).
 | German v2 | 540–650 KB | Dialogue, menus, subtitles, **and the slideshow pictures** | No |
 | French | 600–790 KB | Same as German, also the end-of-week screen | Yes |
 
+- **As built (merge-plan 5af, 5an):** every language's dialogue, menus and in-game text are in
+  every image, switchable on the OPTIONS page; one language's pictures (French or German
+  slideshows, end-of-week screens and title card) are a build option, `--pictures fr|de`.
 - **At build time, every language fits.** A translation replaces the English in place, so it
   needs no extra space. The build tool would patch each week's ROM with the chosen language
   before merging.

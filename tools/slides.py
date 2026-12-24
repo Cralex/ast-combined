@@ -33,6 +33,7 @@ import hashlib
 
 TILES = 896                    # $E000 bytes of 8bpp tiles at VRAM word $1000
 TILE = 64
+SHARE_MIN = 8                  # shortest stretch of stored tiles a slide reuses (fewer, longer uploads)
 SIG = b'\x78\x18\xfb'
 
 # upload instructions in a slide program, as the builder leaves them (bank byte is a wildcard;
@@ -165,9 +166,45 @@ def pack(out, weeks, verbose=True, variants=None):
         return cpu(a)
 
     zero = put(b'\x00')                  # fixed source for fill uploads
+    stats = {'slides': len(slides), 'whole': 0, 'patched': 0, 'same': 0, 'shared': 0}
+
+    stored = {}                          # tile -> file offsets where it is stored (first 50)
+
+    def same_half(a, n):
+        return (a & ~0x7FFF) == ((a + n * TILE - 1) & ~0x7FFF)
+
+    def longest(tiles, seq):
+        """The longest stretch of tiles seq already stored one after another (in one lower
+        half): (length, file offset)."""
+        best = (0, None)
+        for a in stored.get(tiles[seq[0]], ()):
+            n = 1
+            while (n < len(seq) and same_half(a, n + 1)
+                   and out[a + n * TILE:a + (n + 1) * TILE] == tiles[seq[n]]):
+                n += 1
+            if n > best[0]:
+                best = (n, a)
+        return best
+
+    def store_run(tiles, run, at):
+        while run:
+            n = min(len(run), store.largest() // TILE)
+            if n <= 0:
+                raise SystemExit('slides: out of space for tiles')
+            data = b''.join(tiles[i] for i in run[:n])
+            a = store.alloc(len(data))
+            out[a:a + len(data)] = data
+            for m, i in enumerate(run[:n]):
+                at[i] = cpu(a + m * TILE)
+                lst = stored.setdefault(tiles[i], [])
+                if len(lst) < 50:
+                    lst.append(a + m * TILE)
+            run = run[n:]
 
     def store_tiles(tiles, idx):
-        """Store the non-zero tiles idx (ascending) in runs; return {tile index: address}."""
+        """Store the non-zero tiles idx (ascending) in runs; return {tile index: address}.
+        A stretch of SHARE_MIN or more consecutive tiles that is already stored in that order
+        (by any slide) is used where it is instead."""
         at = {}
         k = 0
         while k < len(idx):
@@ -175,14 +212,20 @@ def pack(out, weeks, verbose=True, variants=None):
             while j + 1 < len(idx) and idx[j + 1] == idx[j] + 1:
                 j += 1
             run = idx[k:j + 1]
-            while run:
-                n = min(len(run), store.largest() // TILE)
-                if n <= 0:
-                    raise SystemExit('slides: out of space for tiles')
-                a = put(b''.join(tiles[i] for i in run[:n]))
-                for m, i in enumerate(run[:n]):
-                    at[i] = a + m * TILE
-                run = run[n:]
+            pend, p = [], 0
+            while p < len(run):
+                n, a = longest(tiles, run[p:])
+                if n >= SHARE_MIN:
+                    store_run(tiles, pend, at)
+                    pend = []
+                    for m in range(n):
+                        at[run[p + m]] = cpu(a + m * TILE)
+                    p += n
+                    stats['shared'] += n
+                else:
+                    pend.append(run[p])
+                    p += 1
+            store_run(tiles, pend, at)
             k = j + 1
         return at
 
@@ -207,7 +250,6 @@ def pack(out, weeks, verbose=True, variants=None):
 
     maps = {}
     done = []
-    stats = {'slides': len(slides), 'whole': 0, 'patched': 0, 'same': 0}
     for s in slides:
         key = hashlib.md5(s['map']).digest()
         if key not in maps:
@@ -358,7 +400,8 @@ def pack(out, weeks, verbose=True, variants=None):
     stats['tables'] = tab_at
     if verbose:
         print(f"slides: {stats['slides']} slides; tiles stored whole {stats['whole']}, as patches "
-              f"{stats['patched']}, same as another {stats['same']}; {len(maps)} tilemaps; "
+              f"{stats['patched']}, same as another {stats['same']}; {stats['shared']} tiles from other slides' "
+              f"stretches; {len(maps)} tilemaps; "
               f"{stats['free'] // 1024} KB of the slide area left free"
               + (f"; second versions of {stats['green']} ({stats['green_palettes']} palettes)" if stats['green'] else ''))
     check(out, slides)

@@ -138,8 +138,8 @@ def settings_stub(org):
     return a.done()
 
 
-def read_stub(org, count):
-    """JSL: A low byte = the language (0 unless LANG checks out and is below count); P kept."""
+def read_stub(org, count, default=0):
+    """JSL: A low byte = the language (default unless LANG checks out and is below count); P kept."""
     a = Asm(org)
     a(0x08, 0xC2, 0x20, 0xA9, 0x00, 0x00, 0xE2, 0x20)
     a.long(0xAF, LANG); a(0xC9, ord('L'), (BNE, 'off'))
@@ -147,7 +147,7 @@ def read_stub(org, count):
     a.long(0xAF, LANG + 3); a(0x49, 0xFF); a.long(0xCF, LANG + 2); a((BNE, 'off'))
     a(0xC9, count, (BCS, 'off'))
     a(0x28, 0x6B)
-    a('off:', 0xA9, 0x00, 0x28, 0x6B)
+    a('off:', 0xA9, default, 0x28, 0x6B)
     return a.done()
 
 
@@ -155,11 +155,12 @@ def cell(row, col):
     return 0x7F0000 + row * 64 + col * 2
 
 
-def make_read(out, alloc, langs):
-    """The language read routine (read_stub) for langs, placed: its address."""
-    code = read_stub(0x808000, len(langs))
+def make_read(out, alloc, langs, default=0):
+    """The language read routine (read_stub) for langs, placed: its address. default: the
+    language of a fresh cartridge (an index into langs; a picture build's language)."""
+    code = read_stub(0x808000, len(langs), default)
     fo, org = alloc(len(code))
-    out[fo:fo + len(code)] = read_stub(org, len(langs))
+    out[fo:fo + len(code)] = read_stub(org, len(langs), default)
     return org
 
 

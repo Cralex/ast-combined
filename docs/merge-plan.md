@@ -1593,7 +1593,7 @@ translation, with the language switchable at will (it touches no save data). The
 pictures (intro and sublines, `$C0+`) and the end-of-week screens (`$B2-$B7`) stay English: the
 French and German pictures alone need about 2.9 MB and the image has about 2.1 MB free.
 Translated slideshows, end screens and title screens (Japanese: Conn's or Darkshade's) are for
-later, as **build options** (one language's pictures per image).
+later, as **build options** (one language's pictures per image; done for French and German, section 5an).
 
 **Patches** (in `patches/`, read in memory from the zips, never extracted; `tools/lang.py`):
 Spanish (`ast_trans_esp.zip`), French (`ast_trans_fr.zip`, "Version originale"; its MQ set
@@ -2259,6 +2259,74 @@ its tilemap compared with the original slide, or with the setting on the patched
   ended with "the run did not finish" even with nothing else running (week 2: 3, week 3: 1,
   week 1: 4), so their entries weren't compared (merged exits compared: 68, 79, 60 of 92).
 
+## 5an. Picture builds: one language's pictures (2026-12-24)
+
+`build_merged.py --pictures fr|de` builds an image with French or German pictures in place of
+the English ones (`tools/pictures.py`; the image is `..._fr.sfc` / `..._de.sfc`). Everything
+else is as in the English image: the dialogue, menus and in-game text of every language stay
+switchable on the OPTIONS page, but a fresh cartridge starts in the picture language
+(`optionspage.read_stub`'s default). Spanish and Japanese change no pictures; the Japanese
+title screens (Conn's, Darkshade's) are not done.
+
+**What a picture build takes** (`pictures.Overlay.picks`, from the language's patch, per week):
+- the intro and ending slideshows (every changed byte in banks `$40-$7F` except the slide
+  programs: German's only change there is `JML $9CD21B` to `$9CD27B`, its move of our base's
+  routine, which `lang.py` leaves out with the rest of its `$9C` changes);
+- the end-of-week screens (`$B2-$B7`: the week 1-3 witch scene's text, week 4's credits and
+  game-over screens), with German's change to week 4's loading code there (`$B2:810C`,
+  `$B2:813B`: one upload from `$B3:8000`, `$5000` bytes, instead of two);
+- the title screen's week card (`lang.DEFERRED`: `$A5`, `$A8`, `$B1`; SEMAINE 4, KAPITEL 4; French
+  also translates the opening "Nintendo and St.GIGA present"); German rewrites part of the
+  intro's code in `$A8` for it, taken whole.
+
+The builder lays these bytes over each original as it reads it (`Week`), so the slide packing,
+sharing and placement treat them as the week's own. At the end it checks that every byte
+outside the slideshows is where its week reads it (282 KB French, 259 KB German; the
+slideshows have `slides.check`).
+
+**Green Aginah in translated slides** (`slideimg.compose`, `looks.aginah_slides(pictures=True)`).
+The Aginah patch's slides are English slides recoloured (week 3's `$ED` also redrawn with new
+English text). The translations recolour and redraw their slides, so the patch's palette
+entries don't carry over. Instead, per slide: the patch's recolours (an English colour that
+nearly always becomes one other colour; redrawn parts, such as `$ED`'s text, are not
+recolours) are grouped into clusters; each cluster is found in the translated picture (the
+offset, within 2 pixels or for a small cluster 24, where English and translated colours
+correspond best both ways: purity 0.8 near, 0.9 far), and at least 70% of its pixels must find
+their counterpart; there the counterpart colour takes the new colour (a free palette entry if
+needed; a tile shared with unchanged places is copied to a free tile). German: all 44 slides
+(its pictures sit one row lower than the English ones). French: 27 of 44; the other 17 (most of
+the intro's Aginah scenes, which French frames differently, and week 1's later ending slides)
+keep the French colours with the setting on rather than risk a misplaced recolour. Checked by
+eye on side-by-side crops of all of them (English, green, translated, result).
+
+**Space.** French and German slides share less between weeks than the English ones. The packer
+now also reuses any stretch of 8 or more tiles already stored in that order by another slide
+(`slides.SHARE_MIN`): fewer, longer uploads than per-tile sharing, and no slide needs more
+uploads than the most an English slide needed before. The English image gains about 170 KB (219 KB
+left in the slide area at the end, 8 free windows). When the slide area is full, the store goes
+on in the lowest free window (`$00-$3F:8000`; the modules that take a whole window look from
+the top). French: 122 KB left, 8 free windows; German: the store takes windows `$26` and `$27`,
+6 left.
+
+**Checks.**
+- Intros played through with no input, weeks 1-4, English, French and German, GREEN AGINAH
+  off and on (24 runs): every slide's palette, tiles and tilemap at its fade-in as expected (the
+  packed slide, or its green version), no mismatches. Fade-in frames within one frame of last
+  run's English ones (the same spread as between runs before).
+- Title screen and week card: screenshots (CHAPTER 4, SEMAINE 4, KAPITEL 4).
+- End-of-week screens: quick-end weeks played to their end, weeks 1 and 4, French and German:
+  the witch scene with the translated text, week 4's credits and game-over screen (FIN DE
+  PARTIE, GANON KEHRT ZURÜCK) in the screenshots.
+- Found on the way, a bug of 5af: the results screen's font in weeks 1-3 (their own copy at
+  `$A5:D000`) lacked the letters `lang.py` adds (German's H: "WOC E 1"; Spanish's D). They now go
+  into every week's copy; German WOCHE and Spanish RESULTADOS checked on screen in week 1.
+- English regression (`tools/mesen/verify.sh`, the Item Fix locksteps): rooms 144/144 in weeks
+  1-3; week 4 lockstep and both Item Fix locksteps 1700/1700. Exits: week 2 no differences (68
+  compared), week 1 only `038` (60 compared), week 3 `004`, `01F` and `04D`, `04F` (84 compared).
+  `04D` and `04F` differ again when swept alone; the image of the previous commit also differs
+  at `04D` (with yet another value) and hangs at `04F`, so they are unstable entries like `051`
+  before, not from this change. Unfinished chunks as before (weeks 1 and 2).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -2280,7 +2348,7 @@ its tilemap compared with the original slide, or with the setting on the patched
    always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
    enemies, Maple, green Aginah, subtitles and the music in play (5al), cartridge settings on the
    OPTIONS page (5ah, 5ai, 5aj; green Aginah also in the slideshows, 5am); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
-   and lines in every language (5ak). Mascots:
+   and lines in every language (5ak); French and German picture builds (5an). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

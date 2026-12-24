@@ -1649,11 +1649,27 @@ class Install:
         # no D (Spanish needs it): the menu's D goes into a blank tile
         a6font = {c: v for c, v in fnt.items() if 0x18 <= v <= 0x29 or c.isdigit()}
         a6font.update({'F': 0x17, ':': 0x2A, '-': 0x2C})
+        # every week's copy of that font: weeks 1-3 keep theirs at $A5:D000 when it differs
+        # from week 4's (build_merged.BLOCKS rewrites the DMA set up at $A6:8328 in the week's
+        # ROM; in the image a hook may stand there)
+        fonts6 = []
+        for W in self.W.values():
+            c = D.lorom_pc(0xA68328)
+            assert W.rom[c] == 0xA9 and W.rom[c + 1] == 0x18 and W.rom[c + 3] == 0xA2, f'lang: week {W.week}: $A6:8328'
+            f = W.image_offset(D.lorom_pc(W.rom[c + 2] << 16 | W.rom[c + 4] | W.rom[c + 5] << 8))
+            if f not in fonts6:
+                fonts6.append(f)
+
+        def blank6(lo, hi):                          # a tile blank in every copy
+            return next(t for t in range(lo, hi + 1) if not any(any(self.out[f + 32 * t:f + 32 * t + 32]) for f in fonts6))
+
+        def put6(t, glyph):
+            for f in fonts6:
+                self.out[f + 32 * t:f + 32 * t + 32] = glyph
         if any('D' in text for l in self.langs for k in (1, 2) for _, _, text in TILEMAP_TEXT.get(l, {}).get(k, [])):
-            t6 = self.image_of(0xA69000)
-            d = next(t for t in range(0x47, 0x5E) if not any(self.out[t6 + 32 * t:t6 + 32 * t + 32]))
+            d = blank6(0x47, 0x5D)
             t4 = NG.MENU_BASE + 0x1000 + 32 * fnt['D']
-            self.out[t6 + 32 * d:t6 + 32 * d + 32] = self.out[t4:t4 + 32]
+            put6(d, bytes(self.out[t4:t4 + 32]))
             a6font['D'] = d
         fnt.update({':': 0x2A, '-': 0x2C})
         menu_font = NG.MENU_BASE + 0x1000
@@ -1665,7 +1681,7 @@ class Install:
                 continue
             O, r = self.orig[4], patched(self.orig[4], self.P[lang][4])
             for k, tiles in by.items():
-                font, t0, src = (fnt, menu_font, MENU_FONT) if k == 0 else (a6font, self.image_of(FILE_FONT), FILE_FONT)
+                font, t0, src = (fnt, menu_font, MENU_FONT) if k == 0 else (a6font, None, FILE_FONT)
                 for tile, ch in tiles.items():
                     if ch == ' ' or ch in font:
                         continue
@@ -1675,8 +1691,12 @@ class Install:
                     for w in self.W:                 # the same in every week, and handled
                         assert bytes(patched(self.orig[w], self.P[lang][w])[so:so + 32]) == glyph
                         self.covered[(lang, w)] |= set(range(so, so + 32))
-                    t = blank(t0, 0x3D, 0x5D) if k == 0 else blank(t0, 0x47, 0x5D)
-                    self.out[t0 + 32 * t:t0 + 32 * t + 32] = glyph
+                    if k == 0:
+                        t = blank(t0, 0x3D, 0x5D)
+                        self.out[t0 + 32 * t:t0 + 32 * t + 32] = glyph
+                    else:
+                        t = blank6(0x47, 0x5D)
+                        put6(t, glyph)
                     font[ch] = t
         for k, (loop, src) in enumerate(TILEMAP_COPIES):
             o = self.image_of(loop)

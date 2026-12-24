@@ -48,10 +48,15 @@ SUB_NONE = 0x9000
 MUSIC_NMI = (0x808174, bytes.fromhex('8d40218d3301'))             # STA $2140 : STA $0133 (the NMI)
 
 
-def aginah_slides(weeks, root):
+def aginah_slides(weeks, root, pictures=False, skipped=None):
     """The slides as aginah_cut1..4.ips have them, for slides.pack's variants: {(week name,
-    P): (tiles, tilemap block)} for each slide the patch changes. weeks: [W4] + lows."""
+    P): (tiles, tilemap block)} for each slide the patch changes. weeks: [W4] + lows.
+    pictures: the weeks' slides are a translation's (tools/pictures.py); a translated slide
+    gets green's recolours where they can be placed (slideimg.compose), and is left out (its
+    (week, P) appended to skipped) where they can't."""
     import slides as SL
+    import slideimg as SI
+    skipped = [] if skipped is None else skipped
     v = {}
     for W in weeks:
         P = ips(root, AGINAH_ZIP, AGINAH_CUTS.format(W.week))
@@ -64,13 +69,36 @@ def aginah_slides(weeks, root):
         progs = SL.slide_programs(r)
         assert all((o >> 15) in progs and (o & 0x7FFF) < 0x6D00 or (o >> 15) + 1 in progs for o in P), \
             f'aginah: week {W.week}: the cutscene patch changes more than slides'
+        en = None
         for b in progs:
             t0, t1, m = (b - 1) * 0x8000, b * 0x8000, b * 0x8000 + 0x6100
             if g[t0:t0 + 0x8000] + g[t1:t1 + 0x6000] + g[m:m + 0xC00] == r[t0:t0 + 0x8000] + r[t1:t1 + 0x6000] + r[m:m + 0xC00]:
                 continue
-            t = bytes(g[t0:t0 + 0x8000] + g[t1:t1 + 0x6000])
-            v[(str(W.week), b)] = ([t[i:i + SL.TILE] for i in range(0, SL.TILES * SL.TILE, SL.TILE)], bytes(g[m:m + 0xC00]))
+            green = slide_of(g, b)
+            if pictures:
+                # a picture build: the translated slide (W.rom) with green's recolours, where
+                # the translation's picture lines up with the English one (tools/slideimg.py)
+                if en is None:
+                    en = D.load(f'{root}/bszelda_ast{W.week}.smc', [])[0]
+                    ge = bytearray(en)
+                    for o, x in P.items():
+                        ge[o] = x
+                if slide_of(r, b) != slide_of(en, b):
+                    c = SI.compose(slide_of(en, b), slide_of(ge, b), slide_of(r, b))
+                    if c is None or (c[0], c[1]) == slide_of(r, b):
+                        skipped.append((W.week, b))
+                        continue
+                    green = (c[0], c[1])
+            v[(str(W.week), b)] = green
     return v
+
+
+def slide_of(rom, b):
+    """A slide's 896 tiles and its $C00-byte tilemap block (bank b: the program's bank)."""
+    import slides as SL
+    t0, t1, m = (b - 1) * 0x8000, b * 0x8000, b * 0x8000 + 0x6100
+    t = bytes(rom[t0:t0 + 0x8000] + rom[t1:t1 + 0x6000])
+    return [t[i:i + SL.TILE] for i in range(0, SL.TILES * SL.TILE, SL.TILE)], bytes(rom[m:m + 0xC00])
 
 
 def install(out, weeks, alloc, settings, root, slides=None):
