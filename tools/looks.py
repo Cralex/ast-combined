@@ -1,4 +1,4 @@
-"""Maple, green Aginah, subtitles and the overworld music: cartridge settings on the OPTIONS page
+"""Maple, green Aginah, subtitles and the music: cartridge settings on the OPTIONS page
 (optionspage.MAPLE, AGINAH, NOSUBS, NOMUSIC; docs/merge-plan.md 5aj). Each reads its setting
 where it acts; with a setting at its default, the original code runs.
 
@@ -18,16 +18,20 @@ where it acts; with a setting at its default, the original code runs.
   reads ($B8:80A7 and $B8:80C9, LDA $8500,X : CMP #$9000, 16-bit) get gates that give $9000
   (no subtitle); the first wraps tools/lang.py's gate there if it has one, and lang.py's copies
   of the second check the setting themselves.
-- No overworld music (patches/ast_nomus11.zip, ast_nomus.ips, Real Hotdog, one byte): the
-  overworld songs' upload to the sound chip ($80:895F LDA #$FC : STA $00, the low byte of the
-  source $9A:9EFC) starts one byte later, so the songs don't play. A gate picks $FD with the
-  setting on (FIELD MUSIC OFF).
+- Music (MUSIC OFF): no songs in play; sound effects as before. Real Hotdog's
+  patches/ast_nomus11.zip only stops the overworld songs (it moves their upload, $80:895F, a byte
+  on), from before the indoor songs were restored, so it isn't used. Here the songs aren't sent:
+  the NMI's song request ($80:8174, STA $2140 : STA $0133, from $012C, which only gameplay code
+  sets to a song) gets a gate that, with the setting on, records a song as sent without sending
+  it (commands $F0 and up, fade, volume and bank loads, go as before). The file menu, the
+  results and the slideshows send their songs to the sound chip themselves ($A4:8378,
+  $A8:82A6, the slide programs): those still play.
 """
 import dis65816 as D
 import optionspage as OPG
 from bosses import cpu
 from sword import ips, pbytes, only, Sites
-from weekswitch import Asm, BEQ, BNE, BRA
+from weekswitch import Asm, BEQ, BNE, BRA, BCS
 
 MAPLE_ZIP = 'patches/ast_maple.zip'
 MAPLE_SITE = 0x829BFC                  # JSL (the week's routine in $A0)
@@ -38,8 +42,7 @@ AGINAH_TABLE, AGINAH_SPRITE = 0x8DB2B7, 0x16
 SUB_READS = ((0xB880A7, 6), (0xB880C9, 6))
 SUB_OLD = bytes.fromhex('bd0085c90090')                             # LDA $8500,X : CMP #$9000
 SUB_NONE = 0x9000
-MUSIC_ZIP, MUSIC_IPS = 'patches/ast_nomus11.zip', 'ast_nomus.ips'
-MUSIC_SITE = (0x80895F, bytes.fromhex('a9fc8500'))                 # LDA #$FC : STA $00
+MUSIC_NMI = (0x808174, bytes.fromhex('8d40218d3301'))             # STA $2140 : STA $0133 (the NMI)
 
 
 def install(out, weeks, alloc, settings, root):
@@ -168,23 +171,16 @@ def subtitles(out, weeks, put, settings):
 
 
 def music(out, weeks, put, settings, root, S):
-    P = ips(root, MUSIC_ZIP, MUSIC_IPS)
-    if P is None:
-        return [f'{MUSIC_ZIP} not found: the music setting left out']
-    a0, old = MUSIC_SITE
-    only(P, ((a0 + 1, 1),), 'music')
-    new = pbytes(P, a0 + 1, 1)[0]
-    for W in weeks:
-        p = D.lorom_pc(a0)
-        assert W.rom[p:p + len(old)] == old, f'music: week {W.week}'
-
-    def gate(org):                          # JSL from the site, 8-bit A
+    # every song request that goes through $012C: the NMI's STA $2140 : STA $0133
+    def nmi(org):                           # JSL from the NMI, 8-bit A = the command
         a = Asm(org)
-        a.long(0x22, settings); a(0x29, OPG.NOMUSIC, (BEQ, 'off'))
-        a(0xA9, new, (BRA, 'st'))
-        a('off:', old[:2])
-        a('st:', old[2:], 0x6B)
+        a(0x48); a.long(0x22, settings); a(0x29, OPG.NOMUSIC, (BEQ, 'play'))
+        a(0x68, 0xC9, 0xF0, (BCS, 'send'))                  # fade, volume, bank load: as they are
+        a.long(0x8F, 0x7E0133); a(0x6B)                     # a song: taken as sent, not sent
+        a('play:', 0x68)
+        a('send:'); a.long(0x8F, 0x002140); a.long(0x8F, 0x7E0133); a(0x6B)
         return a.done()
-    g = put(gate)
-    where = [S.hook(W, a0, old, b'\x22' + g.to_bytes(3, 'little'), 'music') for W in weeks]
-    return [f'overworld music: hooks at ' + ' '.join(f'${x:06X}' for x in where if x) + f', gate ${g:06X}']
+    g = put(nmi)
+    a0, old = MUSIC_NMI
+    where = [S.hook(W, a0, old, b'\x22' + g.to_bytes(3, 'little') + b'\xea\xea', 'music') for W in weeks]
+    return [f'music: NMI hooks at ' + ' '.join(f'${x:06X}' for x in where if x) + f', gate ${g:06X}']

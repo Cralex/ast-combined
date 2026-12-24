@@ -29,7 +29,7 @@ These change nothing when applied to the Official ROMs. The Official set already
 | Hurricane spin | 4 | 263 | `$A4`, `$87`, `$BC` (text) | A cartridge setting in the merged image, week 4 only (merge-plan 5ai) |
 | Item fix (shovel, cape, Book of Mudora, boomerang) | 3, 4 (Official and MQ versions for week 4) | 116 / ~4,000 | `$AA`, `$AB` (chests in rooms), `$BC` (text), `$8A`, `$89` | Changes room data, so it needs its own MQ variant (which exists) |
 | Timeless (clock hidden, or last minute loops) | 1–4 | 50–300 | `$8A`, `$80`, `$A0` (HUD and timer code) | |
-| No overworld music | all | 1 | `$80` | A cartridge setting in the merged image, FIELD MUSIC (merge-plan 5aj) |
+| No overworld music | all | 1 | `$80` | Not used: it predates the restored indoor music. The merged image's MUSIC setting turns off all music in play its own way (merge-plan 5al) |
 | Developer debug start | all | 1 | `$9F` | |
 
 ## Mascot patches (Link with Impa, Malon or Saria)

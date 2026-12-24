@@ -13,7 +13,7 @@ the page in the menu box:
         OPTIONS              row 8, in place of the box's MENU title
         LANGUAGE     ENGLISH row 10
         SUBTITLES    ON      rows 12-19
-        FIELD MUSIC  ON
+        MUSIC        ON
         GRAB ITEMS   ON
         SMASH POTS   ON
         HURRICANE    OFF
@@ -36,7 +36,7 @@ A change calls the routine at CHANGE (an RTL until tools/lang.py puts its JML th
 
 Every setting on this page belongs to the cartridge in the same way. The others are bits in
 SETTINGS = 'C' 'S' bits ~bits  ($1E18); anything else reads as DEFAULT (the sword's grab and
-pots on, the others 0; a record saved before a bit existed has it 0). SUBTITLES and FIELD
+pots on, the others 0; a record saved before a bit existed has it 0). SUBTITLES and
 MUSIC show ON when their bit is 0 (the bits mean "off"), so they start on. Game code reads
 them with the routine settings_stub makes (JSL; A low byte = the bits; P kept; with 16-bit A
 the high byte is 0). They take effect at once (tools/sword.py and tools/looks.py read them
@@ -55,9 +55,9 @@ LAMP = 0x08              # the lamp's flame burns enemies (tools/sword.py)
 MAPLE = 0x10             # Maple as the witch's assistant (tools/looks.py)
 AGINAH = 0x20            # Aginah in green (tools/looks.py)
 NOSUBS = 0x40            # no broadcast subtitles (tools/looks.py)
-NOMUSIC = 0x80           # no overworld music (tools/looks.py)
+NOMUSIC = 0x80           # no music in play (tools/looks.py)
 DEFAULT = GRAB | POTS
-TOGGLES = (('SUBTITLES', NOSUBS, True), ('FIELD MUSIC', NOMUSIC, True),     # (label, bit, ON when 0)
+TOGGLES = (('SUBTITLES', NOSUBS, True), ('MUSIC', NOMUSIC, True),     # (label, bit, ON when 0)
            ('GRAB ITEMS', GRAB, False), ('SMASH POTS', POTS, False), ('HURRICANE', HURRICANE, False),
            ('LAMP BURNS', LAMP, False), ('MAPLE', MAPLE, False), ('GREEN AGINAH', AGINAH, False))
 STATE = 0x7EFFF5         # 0: the menu; n: the page, fairy on its line n (LANGUAGE, the TOGGLES, BACK)

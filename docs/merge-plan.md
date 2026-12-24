@@ -2064,7 +2064,7 @@ and a record saved before these existed has them 0, so they start off everywhere
 
 The user's choices: Maple, green Aginah, subtitles and the overworld music go on the OPTIONS
 page (changeable at will, saved outside the file); the 1/4 magic meter is a new-game option.
-The names (FIELD MUSIC, GREEN AGINAH, QUARTER MAGIC, since renamed MAGIC UPGRADE: 5ak) are ours;
+The names (FIELD MUSIC, since MUSIC: 5al; GREEN AGINAH, QUARTER MAGIC, since renamed MAGIC UPGRADE: 5ak) are ours;
 the readme will explain them.
 
 **The OPTIONS page** now has ten lines. OPTIONS takes the box's MENU title (row 8, the user's
@@ -2111,7 +2111,7 @@ moves to row 21 (the clear covers row 22, the fairy's lower half there).
   (French, Spanish, German, Japanese) check the setting themselves (`subs`).
 - *No overworld music* (`patches/ast_nomus11.zip`, Real Hotdog): the overworld songs' upload
   (`$80:895F LDA #$FC : STA $00`, the low byte of its source `$9A:9EFC`) starts a byte later, so
-  they don't play. A gate picks `$FD` with FIELD MUSIC off.
+  they don't play. A gate picks `$FD` with FIELD MUSIC off. (Replaced in 5al: MUSIC.)
 - *1/4 magic meter* (`patches/ast_l3meter.zip`, weeks 2-4): the bat's "given yet?" reads the
   patch's flag `$7EF33E` for the level `$7EF37D` (`$85:DF87`), its gift raises the level by one
   and sets the flag (`$85:E059`), both also written to the file in save RAM; in week 3 the
@@ -2166,7 +2166,7 @@ take up to 14 cells now (column 6, the fairy at 3, values at 21):
 | OPTIONS | OPCIONES | OPTIONS | OPTIONEN |
 | LANGUAGE | IDIOMA | LANGUE | SPRACHE |
 | SUBTITLES | SUBTITULOS | SOUS-TITRES | UNTERTITEL |
-| FIELD MUSIC | MUSICA CAMPO | MUSIQUE PLAINE | OBERWELTMUSIK |
+| MUSIC (5al) | MUSICA | MUSIQUE | MUSIK |
 | GRAB ITEMS | TOMAR OBJETOS | SAISIR OBJETS | ITEMS GREIFEN |
 | SMASH POTS | ROMPER JARRAS | BRISER JARRES | KRÜGE BRECHEN |
 | HURRICANE | GIRO HURACAN | OURAGAN | WIRBELSTURM |
@@ -2197,6 +2197,29 @@ first line (183 pixels), so ours breaks differently.
   on LANGUAGE (Spanish to French: redrawn in French) and the menu after closing (JOUER, EFFACER,
   OPTIONS); the new-game page in English, Spanish, French and German.
 
+## 5al. MUSIC: no music in play (2026-12-23)
+
+The user asked for the music setting to turn off all music, not only the overworld's, guessing
+that Real Hotdog's patch (2006) predates the restoration's indoor music; then narrowed it to the
+music in play. The patch only moves the overworld songs' upload (`$80:895F`) a byte on, so the
+indoor songs (the underworld bank, `$9B:8000`, loaded at the broadcast's start) still play. It
+is no longer used.
+
+**How:** every song in play is a request in `$012C`, which the NMI sends to the sound chip
+(`$80:8174 STA $2140 : STA $0133`, the same in every week). That pair becomes a `JSL` to one
+gate (`looks.MUSIC_NMI`, hooks in the four `$80` copies): with MUSIC off, a song (`$01-$EF`) is
+stored in `$0133` as if sent but not written to the port; commands `$F0` and up (fade, volume,
+bank loads) go as before, and sound effects use the other ports. The only code outside play
+that writes `$012C` (`$A4:8B3E`, `$A8:8673`) writes `$00` and `$F0`. The file menu, the
+results and the slideshows send their songs to the port themselves (`$A4:8378` song `$0B`,
+`$A8:82A6` `$0F`, the slide programs), so they keep their music. The label is MUSIC
+(MUSICA, MUSIQUE, MUSIK).
+
+**Checks:** a saved file loaded into play in weeks 1-4 (the user's saves' copies and a week 4
+save), 25 seconds each: MUSIC on, the week's song is sent (`$12`, `$07`, `$07`, `$14`) and DSP
+voices 0-5 play; off, no song reaches the port, voices 0-5 stay silent, and the sound effect
+voices (6, 7) still play.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
@@ -2216,7 +2239,7 @@ first line (183 pixels), so ours breaks differently.
    5ac); Timeless is done (5ad: the loop and the hidden clock); Item Fix is done (5ae); translations
    are under way (5af: Spanish, French, German and Japanese done); cancel flute transport is
    always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
-   enemies, Maple, green Aginah, subtitles and the overworld music, cartridge settings on the
+   enemies, Maple, green Aginah, subtitles and the music in play (5al), cartridge settings on the
    OPTIONS page (5ah, 5ai, 5aj); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
    and lines in every language (5ak). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps

@@ -1957,7 +1957,7 @@ def main():
                                 timeless_opts, itemfix_opts=read if P_IF is not None else None,
                                 subs=(LANG_SETUP['settings'], OPG.NOSUBS), chained=SW.CHAINED):
                 print('languages: ' + line)
-        # Maple, green Aginah, subtitles, overworld music: settings on the OPTIONS page (tools/looks.py)
+        # Maple, green Aginah, subtitles, music: settings on the OPTIONS page (tools/looks.py)
         import looks as LK
         for line in LK.install(out, [W4] + lows, alloc_st, LANG_SETUP['settings'], ROOT):
             print('looks: ' + line)
