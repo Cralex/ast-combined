@@ -266,6 +266,7 @@ class Week:
         rom, cdl = D.load(f'{ROOT}/bszelda_ast{week}.smc', sorted(glob.glob(f'{ROOT}/cdl/week{week}*.cdl')))
         if PICTURES:                         # a picture build: the language's pictures (tools/pictures.py)
             rom = PICTURES.apply(week, rom)
+            PICTURES.mark_code(rom, cdl)    # code it replaces whole (Conn's title routine)
         seeds = [(b * 0x8000 + 0x7000, D.MF | D.XF) for b in range(0x40, 0x80)
                  if rom[b * 0x8000 + 0x7000:b * 0x8000 + 0x7003] == SIG]
         if week == 4:
@@ -1486,19 +1487,36 @@ def allocate(W4, lows, pack=True):
 
     todo, later = [], []                       # (W, run) to place; (W, n, src, hooked) to point at src's copy
     for k, W in enumerate(lows):
-        own = []
+        mode = {}                              # bank -> (src, hooked) using an earlier week's copy, or None: own
         for n in range(0x40):
             if n in W.shared:
                 continue
+            mode[n] = None
             src = W.alias_cand.get(n)
             if src is not None and n in src.ownset:
-                later.append((W, n, src, False))
+                mode[n] = (src, False)
                 continue
             src = W.lowhook_cand.get(n)
             if src is not None and n in src.ownset:
-                later.append((W, n, src, True))    # src's copy, with hooks for W's differences
-                continue
-            own.append(n)
+                mode[n] = (src, True)              # src's copy, with hooks for W's differences
+        # a stream crossing n -> n+1 needs both in one copy: where one side would use an
+        # earlier week's copy and the other its own (or another week's), the week keeps both
+        # (Darkshade's title data runs from $B0 into $B1; week 1's $B0 equals week 3's)
+        while True:
+            fix = [n for n in range(0x3F) if n in mode and n + 1 in mode and joined(W, n)
+                   and (mode[n] is None) != (mode[n + 1] is None)
+                   or n in mode and n + 1 in mode and joined(W, n) and mode[n] and mode[n + 1]
+                   and mode[n][0] is not mode[n + 1][0]]
+            if not fix:
+                break
+            for n in fix:
+                mode[n] = mode[n + 1] = None
+        own = []
+        for n, md in mode.items():
+            if md is None:
+                own.append(n)
+            else:
+                later.append((W, n) + md)
         W.ownset = set(own)
         runs = []
         for n in own:
@@ -1703,7 +1721,7 @@ def build(W4, lows, hooked, pack):
         import newgame as NG
         import lang as LG
         LANGS = ['en'] + [l for l in LG.SUPPORTED if l in LG.load(ROOT)]
-        read_lang = OPG.make_read(out, alloc_ws, LANGS, LANGS.index(PICTURES.choice) if PICTURES else 0)
+        read_lang = OPG.make_read(out, alloc_ws, LANGS, LANGS.index(PICTURES.lang) if PICTURES else 0)
         print(f'new-game options page: menu loop hook ${NG.install(out, alloc_ws, draw, read_lang, LANGS):06X}')
         # the OPTIONS page on the saved-file menu, and the cartridge's language (tools/optionspage.py)
         lang_change = OPG.install(out, alloc_ws, LANGS, settings, read_lang)
@@ -1749,7 +1767,7 @@ def main():
     ap.add_argument('--quick-end', action='store_true', help='testing: every week ends about a minute into play (tools/weekswitch.py)')
     ap.add_argument('--options', help='testing: options a new file starts with, e.g. mq,bosses (tools/options.py)')
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
-    ap.add_argument('--pictures', choices=['fr', 'de'], help="one language's slideshows, end-of-week screens and week card, and that language by default (tools/pictures.py)")
+    ap.add_argument('--pictures', choices=['fr', 'de', 'ja-conn', 'ja-darkshade'], help="one language's slideshows, end-of-week screens and week card, or a Japanese title screen, and that language by default (tools/pictures.py)")
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
     global FASTROM, BOOT, QUICK, OPTIONS, PICTURES
@@ -1860,7 +1878,7 @@ def main():
         no_green = []
         st = SL.pack(out, [('4', W4.rom, W4.file_offset)] + [(str(W.week), W.rom, W.file_offset) for W in lows],
                      variants=LK.aginah_slides([W4] + lows, ROOT, bool(PICTURES), no_green))
-        if PICTURES:
+        if no_green:
             print(f'pictures: {PICTURES.choice}; green Aginah left out of {len(no_green)} translated slides '
                   '(the picture doesn\'t line up with the English one): '
                   + ' '.join(f'{w}:${b | 0x80:02X}' for w, b in no_green))
@@ -2012,7 +2030,7 @@ def main():
     if PICTURES:
         n, bad = PICTURES.check(out, [W4] + lows)
         print(f'pictures: {n} bytes of end-of-week screens and the week card in place'
-              + (f'; {len(bad)} differ: ' + ' '.join(f'{w}:${a:06X}' for w, a in bad[:12]) if bad else ''))
+              + (f'; {len(bad)} differ: ' + ' '.join(f'{w}:${a:06X}={g:02X}/{e:02X}' for w, a, g, e in bad[:40]) if bad else ''))
         if bad:
             sys.exit('pictures: bytes differ')
     # header: CPU $00:FFC0 (ExHiROM) and the old LoROM spot in week 4's bank $80

@@ -446,7 +446,7 @@ def new_stub(org, back, options):
 # - the file menu ($A4:8000 per copy, entered from the file screen once the save is checked)
 #   is skipped: the game's START action ($A4:8B00) runs at once, with the file's boy/girl
 #   byte as it was before the restart.
-INTRO = rb'\x22\xb0\xa7.\x5c\x00\x80\xa8'      # $82:8166: JSL $8EA7B0 (bank relocated) : JML $A88000
+INTRO = rb'\x22\xb0\xa7.\x5c\x00\x80(.)'      # $82:8166: JSL $8EA7B0 : JML $A88000 (banks relocated: a week can have its own $A8)
 MENU_ENTRY = bytes.fromhex('9c1042eaeae230')  # $A4:8000: STZ $4210 : NOP : NOP : SEP #$30
 MENU_START = 0x8B00
 
@@ -548,15 +548,22 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         stub = put(entry_stub, cpu_of(c + MENU_START), cpu_of(c + 0x8005))
         out[c + 0x8000:c + 0x8004] = b'\x5c' + stub.to_bytes(3, 'little')
     import fastrom
-    intros = [m.start() for m in re.finditer(INTRO, out, re.S)]
-    intros = [i for i in intros if i & 0xFFFF == 0x8166]   # (a stray copy at $A2:8166 is reused later)
-    assert len(intros) >= weeks, f'intro jump: {[hex(i) for i in intros]}'
-    r = out.find(fastrom.RETURN)
-    assert r >= 0 and out.find(fastrom.RETURN, r + 1) < 0, 'intro return'
-    done = int.from_bytes(out[r + len(fastrom.RETURN):r + len(fastrom.RETURN) + 3], 'little')
-    stub = put(intro_stub, 0xA88000, done)
-    for i in intros:
-        out[i + 5:i + 8] = stub.to_bytes(3, 'little')
+    intros = [m for m in re.finditer(INTRO, out, re.S)]
+    # (a stray copy at $A2:8166 is reused later; the JML's bank: $A8 or a window's)
+    intros = [m for m in intros if m.start() & 0xFFFF == 0x8166 and (m[1][0] == 0xA8 or m[1][0] < 0x40)]
+    assert len(intros) >= weeks, f'intro jump: {[hex(m.start()) for m in intros]}'
+    stubs = {}
+    for m in intros:
+        bank = m[1][0]
+        if bank not in stubs:
+            # the intro's return (fastrom.RETURN, its JML already pointed at fastrom's stub)
+            # in that copy of $A8: week 4's bank, or a window
+            lo = (bank & 0x3F) << 16 if bank >= 0x80 else 0x400000 + (bank << 16)
+            r = out.find(fastrom.RETURN, lo + 0x8000, lo + 0x10000)
+            assert r >= 0 and out.find(fastrom.RETURN, r + 1, lo + 0x10000) < 0, f'intro return in ${bank:02X}'
+            done = int.from_bytes(out[r + len(fastrom.RETURN):r + len(fastrom.RETURN) + 3], 'little')
+            stubs[bank] = put(intro_stub, bank << 16 | 0x8000, done)
+        out[m.start() + 5:m.start() + 8] = stubs[bank].to_bytes(3, 'little')
     erases = list(re.finditer(ERASE, out, re.S))
     assert erases, 'erase not found'
     for m in erases:

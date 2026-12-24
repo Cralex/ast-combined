@@ -1593,7 +1593,8 @@ translation, with the language switchable at will (it touches no save data). The
 pictures (intro and sublines, `$C0+`) and the end-of-week screens (`$B2-$B7`) stay English: the
 French and German pictures alone need about 2.9 MB and the image has about 2.1 MB free.
 Translated slideshows, end screens and title screens (Japanese: Conn's or Darkshade's) are for
-later, as **build options** (one language's pictures per image; done for French and German, section 5an).
+later, as **build options** (one language's pictures per image; done for French and German and both
+Japanese title screens, section 5an).
 
 **Patches** (in `patches/`, read in memory from the zips, never extracted; `tools/lang.py`):
 Spanish (`ast_trans_esp.zip`), French (`ast_trans_fr.zip`, "Version originale"; its MQ set
@@ -2265,8 +2266,8 @@ its tilemap compared with the original slide, or with the setting on the patched
 the English ones (`tools/pictures.py`; the image is `..._fr.sfc` / `..._de.sfc`). Everything
 else is as in the English image: the dialogue, menus and in-game text of every language stay
 switchable on the OPTIONS page, but a fresh cartridge starts in the picture language
-(`optionspage.read_stub`'s default). Spanish and Japanese change no pictures; the Japanese
-title screens (Conn's, Darkshade's) are not done.
+(`optionspage.read_stub`'s default). Spanish and Japanese change no slideshow pictures; the
+Japanese title screens are `--pictures ja-conn` and `--pictures ja-darkshade` (below).
 
 **What a picture build takes** (`pictures.Overlay.picks`, from the language's patch, per week):
 - the intro and ending slideshows (every changed byte in banks `$40-$7F` except the slide
@@ -2283,6 +2284,32 @@ The builder lays these bytes over each original as it reads it (`Week`), so the 
 sharing and placement treat them as the week's own. At the end it checks that every byte
 outside the slideshows is where its week reads it (282 KB French, 259 KB German; the
 slideshows have `slides.check`).
+
+**Japanese title screens** (`--pictures ja-conn`, `ja-darkshade`; files `..._ja-conn.sfc`,
+`..._ja-darkshade.sfc`). From the kanji restore's zip (`japaTitleScreen_Conn/japa_w{N}_title.ips`,
+`japaTitleScreen_Darkshade/JP_bszelda_ast{N}.ips`): every byte they change in `$A5`, `$A8`,
+`$A9`, `$B0`, `$B1` (`pictures.TITLE_BANKS`), except those equal to the kanji restore itself
+(the text, which `lang.py` already has). The English slideshows stay; a fresh cartridge starts
+in Japanese. Two builder changes came with them:
+- Conn's title is a new routine at `$A8:8690` (`0x247` bytes, `source/intro_japa.asm` in the
+  zip) over the original's 9 bytes there. The code logs describe the original, and `extend`
+  stops at its first `JSR` (to a subroutine with no logged return), leaving the rest decoded
+  with the wrong register sizes (the `LDY #$FFFF` delay loops read as `LDY #$FF : SBC long`,
+  whose "address" the builder then moved). `pictures.Overlay.mark_code` marks it as code afresh,
+  walking it in a line with its own `REP`/`SEP` (`RETRACE`); the walk must end exactly at its
+  end. The builder hooks and relocates it like any code (its `LDA #$00 : PHA : PLB` gets the
+  per-week data bank, its closing `JML $9CC097` the moved message builder), so the byte check
+  leaves those bytes out. Week 2's `$A8` has its own window, so `weekswitch` now places an intro
+  stub per copy of the intro jump (`$8166`) instead of assuming 3 copies.
+- Darkshade's title data runs from `$B0` into `$B1`. Week 1's `$B0` equals week 3's own copy but
+  its `$B1` is its own, and the allocator put them in unrelated windows. Banks a stream crosses
+  are now kept together: where one side would use an earlier week's copy and the other its own
+  (or another week's), the week keeps its own of both (`allocate`). The English image is
+  unchanged by this. Darkshade's data takes 5 more windows: 3 free at the end.
+
+Checked: intros played with no input, weeks 1-4, both titles (8 runs): the title screen
+(screenshots: Conn's red lightning title, Darkshade's with its © line), then every slide as in
+English (22 in week 1, 19 in weeks 2-4), no mismatches.
 
 **Green Aginah in translated slides** (`slideimg.compose`, `looks.aginah_slides(pictures=True)`).
 The Aginah patch's slides are English slides recoloured (week 3's `$ED` also redrawn with new
@@ -2348,7 +2375,7 @@ the top). French: 122 KB left, 8 free windows; German: the store takes windows `
    always on (5ag); the sword grabs items and smashes pots, the hurricane spin and lamp burns
    enemies, Maple, green Aginah, subtitles and the music in play (5al), cartridge settings on the
    OPTIONS page (5ah, 5ai, 5aj; green Aginah also in the slideshows, 5am); the 1/4 magic meter a new-game option (5aj, MAGIC UPGRADE since 5ak); our menu words
-   and lines in every language (5ak); French and German picture builds (5an). Mascots:
+   and lines in every language (5ak); French and German picture builds, the Japanese title screens (5an). Mascots:
    done (section 5aa). More save slots: dropped (decided 2026-12-19). The week switch keeps
    its state for one file (the marker, FAR, REQ and the autosave), so more slots would mean
    reworking it.

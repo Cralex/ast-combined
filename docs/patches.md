@@ -52,7 +52,8 @@ palettes load, chosen by a byte in the save file (like the dungeon set).
 
 - **As built (merge-plan 5af, 5an):** every language's dialogue, menus and in-game text are in
   every image, switchable on the OPTIONS page; one language's pictures (French or German
-  slideshows, end-of-week screens and title card) are a build option, `--pictures fr|de`.
+  slideshows, end-of-week screens and title card) are a build option, `--pictures fr|de`; the
+  Japanese title screens likewise, `--pictures ja-conn|ja-darkshade`.
 - **At build time, every language fits.** A translation replaces the English in place, so it
   needs no extra space. The build tool would patch each week's ROM with the chosen language
   before merging.
