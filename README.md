@@ -147,6 +147,12 @@ Share this builder, not the image it makes. The image contains Nintendo's game a
 authors' work, and some patch readmes ask that their patches not be distributed applied to a
 ROM.
 
+## License
+
+The builder, the tools, the test scripts and the documentation in this repository are under the
+[MIT License](LICENSE). The game belongs to Nintendo, and each patch belongs to its authors
+([CREDITS.md](CREDITS.md)); neither is in this repository or covered by the license.
+
 ## Contents
 
 - `tools/build_merged.py`: the builder. The other modules in `tools/` each add one part (the

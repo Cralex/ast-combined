@@ -37,7 +37,7 @@ patches below.
 | English translation: translated BigBag | MadHatter, Con |
 | English translation: flute map signs | MadHatter |
 | Sublines patch (broadcast subtitles) | Con, Smash Maniac, Duke Serkol; the readme also thanks SmashManiac (`lines.exe`), Duke Serkol (the text files), MadHatter (play testing and corrections), GlitterBerry (the first translation of the videos) and all the play testers |
-| Intro/end patch | not credited on the site |
+| Intro/end patch (intro and ending from the broadcast) | Con (2009); real hardware compatibility by Master of Puppets (2012); intro screens cleaned up by DarkShade (2020). From the site's news, as the patch page doesn't credit it. |
 | Native bug fixes | MoN, Con |
 
 ### Patches read by the builder
