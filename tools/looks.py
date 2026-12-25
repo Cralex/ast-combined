@@ -42,6 +42,26 @@ AGINAH_ZIP, AGINAH_IPS = 'patches/aginah.zip', 'aginah.ips'
 AGINAH_SITE = (0x8DB7C1, bytes.fromhex('b9b7b29d600e'))            # LDA $B2B7,Y : STA $0E60,X
 AGINAH_TABLE, AGINAH_SPRITE = 0x8DB2B7, 0x16
 AGINAH_CUTS = 'aginah_cut{}.ips'                                    # the slideshows, per week
+# The cutscene files predate DarkShade's 2020 clean-up of the intro screens (in our ROMs), so in the
+# intro their palette changes miss Aginah, except in its last Aginah slide ($61). There the patch
+# turns his three robe colours green; those colours are his alone in every intro slide, so each
+# intro slide that has them gets the same three recolours instead of the patch's palette.
+AGINAH_ROBE = {0x36F4: 0x332F, 0x2A90: 0x32A7, 0x29D3: 0x3736}       # English colour -> green
+AGINAH_ROBE_FROM = 0x61                                             # the intro slide they come from
+
+
+def robe(slide):
+    """A slide (tiles, block) with Aginah's robe colours green (AGINAH_ROBE), or None if it
+    has none of them."""
+    t, block = slide
+    blk = bytearray(block)
+    for i in range(256):
+        c = blk[0x900 + 2 * i] | (blk[0x901 + 2 * i] & 0x7F) << 8
+        if c in AGINAH_ROBE:
+            blk[0x900 + 2 * i:0x902 + 2 * i] = AGINAH_ROBE[c].to_bytes(2, 'little')
+    return None if blk == block else (t, bytes(blk))
+
+
 SUB_READS = ((0xB880A7, 6), (0xB880C9, 6))
 SUB_OLD = bytes.fromhex('bd0085c90090')                             # LDA $8500,X : CMP #$9000
 SUB_NONE = 0x9000
@@ -69,26 +89,33 @@ def aginah_slides(weeks, root, pictures=False, skipped=None):
         progs = SL.slide_programs(r)
         assert all((o >> 15) in progs and (o & 0x7FFF) < 0x6D00 or (o >> 15) + 1 in progs for o in P), \
             f'aginah: week {W.week}: the cutscene patch changes more than slides'
-        en = None
+        en, ge = r, g
+        if pictures:
+            en = D.load(f'{root}/bszelda_ast{W.week}.smc', [])[0]
+            ge = bytearray(en)
+            for o, x in P.items():
+                ge[o] = x
+        assert robe(slide_of(en, AGINAH_ROBE_FROM)) == slide_of(ge, AGINAH_ROBE_FROM), \
+            f'aginah: week {W.week}: slide {AGINAH_ROBE_FROM:02X} is not the robe recolour'
         for b in progs:
             t0, t1, m = (b - 1) * 0x8000, b * 0x8000, b * 0x8000 + 0x6100
             if g[t0:t0 + 0x8000] + g[t1:t1 + 0x6000] + g[m:m + 0xC00] == r[t0:t0 + 0x8000] + r[t1:t1 + 0x6000] + r[m:m + 0xC00]:
                 continue
-            green = slide_of(g, b)
-            if pictures:
-                # a picture build: the translated slide (W.rom) with green's recolours, where
-                # the translation's picture lines up with the English one (tools/slideimg.py)
-                if en is None:
-                    en = D.load(f'{root}/bszelda_ast{W.week}.smc', [])[0]
-                    ge = bytearray(en)
-                    for o, x in P.items():
-                        ge[o] = x
-                if slide_of(r, b) != slide_of(en, b):
-                    c = SI.compose(slide_of(en, b), slide_of(ge, b), slide_of(r, b))
-                    if c is None or (c[0], c[1]) == slide_of(r, b):
-                        skipped.append((W.week, b))
-                        continue
-                    green = (c[0], c[1])
+            # the English slide's green version: Aginah's robe recoloured where he's in it (the
+            # intro), otherwise the patch's slide (the endings)
+            green = robe(slide_of(en, b)) or slide_of(ge, b)
+            if pictures and slide_of(r, b) != slide_of(en, b):
+                # a picture build: the translated slide (W.rom) with Aginah's robe recoloured
+                # where it has his colours (French intro), otherwise with green's recolours
+                # where the translation's picture lines up with the English one (slideimg.py)
+                if robe(slide_of(r, b)):
+                    v[(str(W.week), b)] = robe(slide_of(r, b))
+                    continue
+                c = SI.compose(slide_of(en, b), green, slide_of(r, b))
+                if c is None or (c[0], c[1]) == slide_of(r, b):
+                    skipped.append((W.week, b))
+                    continue
+                green = (c[0], c[1])
             v[(str(W.week), b)] = green
     return v
 

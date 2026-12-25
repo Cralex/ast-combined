@@ -2483,6 +2483,37 @@ fetch one by one:
 the references, and reports missing ROMs clearly. The repository's English build is unchanged.
 The Windows and Linux programs are only built and started in CI (no ROMs there).
 
+## 5ar. Green Aginah in the intro slides (2026-12-25)
+
+The user found the intro's Aginah slides wrong with GREEN AGINAH on, in all four weeks (the
+endings right). The image showed exactly what `aginah_cut1..4.ips` give (the user's savestates
+of week 1's `$D9`-`$DF`: CGRAM, VRAM tiles and tilemap equal to the patched slides), so the fault
+is the patch's: its readme says the cutscene files are for ROMs with the intro/end patch, and
+they date from 2010, before DarkShade's 2020 clean-up of the intro screens, which our ROMs have.
+In the intro their palette changes land on other colours: flowers and a cliff edge (`$D9`), the
+path (`$DB`), Zelda, the boy and the grass edge (`$DF`), with Aginah unchanged. Only `$E1` still
+recolours just Aginah. The endings weren't redrawn and are right.
+
+**Fix** (`looks.robe`, `AGINAH_ROBE`): `$E1`'s recolours are three colours (`36F4` to `332F`,
+`2A90` to `32A7`, `29D3` to `3736`), and in every week those colours appear in five slides
+(`$D9`-`$E1`, the intro's Aginah slides), only on Aginah (51 to 54 pixels each). So each slide
+with them gets those three palette entries recoloured instead of the patch's palette; the
+build checks that this equals the patch's own `$E1`. The ending slides keep the patch's
+versions. Picture builds: the French intro slides use the same three colours, only on Aginah,
+so they get the same recolour (French: green in 38 of 44 slides, was 27; still left out: week
+1's endings `$EF`-`$F7` and week 4's `$EF`); German's `$D9` lacks them and goes through
+`slideimg.compose` as before, now from the corrected English slide (German: all 44).
+
+**Checks.**
+- Intros played through with no input and GREEN AGINAH on, weeks 1-4, English, French and
+  German (12 runs): at every fade-in, CGRAM, VRAM tiles and tilemap equal the expected slide;
+  the five Aginah slides show his robe green. English with the setting off (4 runs): the
+  original slides.
+- Side-by-side crops of the five slides, all weeks, English, French and German, checked by eye.
+- Regression (`tools/mesen/verify.sh`): rooms 144/144 in weeks 1-3, week 4 lockstep 1700/1700;
+  exits differ only in the known unstable entries (week 3: `004`, `01F`, `04D`; week 1: `038`).
+  The Item Fix locksteps weren't run (nothing they cover changed).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
