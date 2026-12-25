@@ -169,8 +169,9 @@ combination of options has been played through. Known gaps:
 - The MSU-1 images haven't been played by a person with Conn's real audio and video files.
   Their hooks were checked in the emulator (which tracks are requested and when, against the
   original MSU-1 weeks), but nobody has listened to the result yet.
-- The web patcher was tested in Chrome (all seven images built from the site's zips, a bare
-  `.smc` and a ROM without its header); Firefox, Edge and Safari haven't been tried yet.
+- The web patcher was tested in Chrome (the live page: the files chosen, three images built and
+  downloaded, identical to the program's) and Firefox (all seven images); Edge and Safari
+  haven't been tried yet, and drag and drop has only been tried by hand-written test code.
 - TIMELESS together with the MSU-1 dub, and builds missing some of the patches, have not been
   played.
 

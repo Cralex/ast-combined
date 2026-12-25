@@ -2539,9 +2539,16 @@ CI has no ROMs.
 Checked: headless Chrome against a local server, with the site's `ast1.zip`, a zip made here,
 a bare `.smc`, a headerless ROM and a damaged zip: the four weeks found, the damaged file
 reported, all seven images built with the right size and CRC32 (about 80 ms each). The page
-itself (layout, image list) checked in a screenshot. Firefox wasn't run (starting it applied a
-pending Firefox update instead); Safari and Edge not tried. The file picker, drag and drop and
-the download itself haven't been clicked through by a person.
+itself (layout, image list) checked in a screenshot.
+
+**Deployed** (2026-12-25) to GitHub Pages, https://cralex.github.io/ast-combined/, from the
+`gh-pages` branch (`build/web` as it is, plus `.nojekyll`; one commit per deployment). Every
+served file equals `build/web`'s. Checked on the live page in headless Chrome, driven over the
+DevTools protocol: the file input given the site's `ast1.zip`, a zip made here, a bare `.smc`, a
+headerless ROM and a damaged zip (the four weeks found, the damaged file reported), then real
+mouse clicks on an image and *Build and download* for the standard, French and dub images: each
+downloaded file identical to `build/`'s. Firefox (with updates off in its test profile) ran the
+local harness: all seven images exact, about 0.4 s each. Not tried: Safari, Edge, drag and drop.
 
 ## 5. Next steps
 
