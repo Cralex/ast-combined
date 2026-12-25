@@ -1,7 +1,7 @@
 #!/bin/bash
 # verify.sh [BUILD] : full regression of a merged build: week 4 lockstep, then room and exit
 # sweeps of weeks 3, 1 and 2, each against the original week.
-#   BUILD    the merged image without extension (default build/ast_merged_w312). Week 3 is
+#   BUILD    the merged image without extension (default build/ast-combined), built with --sweep. Week 3 is
 #            swept on BUILD.sfc, weeks 1, 2 and 4 on BUILD_bootN.sfc; each image's own
 #            .sweep sidecar (written by build_merged.py) gives its hook addresses.
 # Inputs, from the environment:
@@ -12,7 +12,7 @@
 # A week whose preflight or early check fails prints "ABORTED: ..." and the run goes on with
 # the next week; the exit status is 1 if any week failed.
 T=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$T/../.." && pwd)
-B=${1:-$ROOT/build/ast_merged_w312}
+B=${1:-$ROOT/build/ast-combined}
 : "${ORIGS:?set ORIGS}" "${SAVES:?set SAVES}" "${WORK:?set WORK}"
 M="/Applications/Mesen.app/Contents/MacOS/Mesen"; SV="$HOME/Library/Application Support/Mesen2/Saves"
 for f in "$B.sfc" "$B.sfc.sweep" "${B}_boot1.sfc" "${B}_boot2.sfc" "${B}_boot4.sfc"; do

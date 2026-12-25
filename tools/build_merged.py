@@ -1,7 +1,7 @@
-"""AST Merge: the four weeks of BS Zelda: Ancient Stone Tablets in one 8 MB ExHiROM image.
+"""AST Combined: the four weeks of BS Zelda: Ancient Stone Tablets in one 8 MB ExHiROM image.
 
 usage: build_merged.py [--weeks 3,1,2] [--msu spc|dub] [--pictures LANG] [--out FILE]
-       (default: build/ast_merged_w312.sfc; --help lists every option; README.md explains them)
+       (default: build/ast-combined.sfc; --help lists every option; README.md explains them)
 
 The layout below was first written for week 4 and one low week; the release places three low
 weeks (3, 1, 2) the same way, sharing banks where they are equal (docs/merge-plan.md).
@@ -24,12 +24,13 @@ Everything the code/data logs (plus extend.py) don't reveal shows up when testin
 sweeps with --banks 80-FF on this image; week N must never read those banks.
 """
 import sys, os, glob, argparse
-sys.path.insert(0, __file__.rsplit('/', 1)[0])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dis65816 as D
 import extend as E
 import hooks as H
 
-ROOT = __file__.rsplit('/', 2)[0]
+import paths
+ROOT = paths.USER                    # the ROMs, patches/ and build/ (tools/paths.py)
 SIG = b'\x78\x18\xfb'          # SEI : CLC : XCE at $F000 of every slideshow code bank
 # Code no playthrough ran and the static walk doesn't reach (entered through pointers), checked
 # by hand in all four weeks: SNES address -> M/X flags at entry. Seeding it lets hook_bank hook
@@ -57,7 +58,7 @@ def transplant_slide_code(rom, cdl, week):
     mostly skipped), so code flags are copied from the most similar logged copy, in week 4 or
     the same week, instruction by instruction where the opcode bytes match."""
     if 'donors' not in _SLIDES:
-        r4, c4 = D.load(f'{ROOT}/bszelda_ast4.smc', sorted(glob.glob(f'{ROOT}/cdl/week4*.cdl')))
+        r4, c4 = D.load(paths.rom(4), paths.cdl(4))
         _SLIDES['donors'] = [(r4, c4, b) for b in slide_banks(r4)]
     donors = _SLIDES['donors'] + [(rom, cdl, b) for b in slide_banks(rom)]
     added = 0
@@ -246,7 +247,7 @@ def intro_sounds(rom, cdl, week):
     if week == 1:
         return rom
     if 'w1' not in _SLIDES:
-        r1, c1 = D.load(f'{ROOT}/bszelda_ast1.smc', sorted(glob.glob(f'{ROOT}/cdl/week1*.cdl')))
+        r1, c1 = D.load(paths.rom(1), paths.cdl(1))
         _SLIDES['w1'] = (PICTURES.apply(1, r1) if PICTURES else r1), c1
     r1, c1 = _SLIDES['w1']
     rom = bytearray(rom)
@@ -267,7 +268,7 @@ class Week:
         self.alias = {}                      # low week: bank n -> window of another low week's identical copy
         self.place_all = False               # while building the scratch image: place every bank
         self.neutral = set()                 # routines (SNES addresses) callable in week 4's copy
-        rom, cdl = D.load(f'{ROOT}/bszelda_ast{week}.smc', sorted(glob.glob(f'{ROOT}/cdl/week{week}*.cdl')))
+        rom, cdl = D.load(paths.rom(week), paths.cdl(week))
         if PICTURES:                         # a picture build: the language's pictures (tools/pictures.py)
             rom = PICTURES.apply(week, rom)
             PICTURES.mark_code(rom, cdl)    # code it replaces whole (Conn's title routine)
@@ -1786,9 +1787,9 @@ def weeks_arg(a):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=f'AST Merge {VERSION}: builds one ROM holding all four weeks '
+    ap = argparse.ArgumentParser(description=f'AST Combined {VERSION}: builds one ROM holding all four weeks '
                                  'from the four Official version ROMs (see README.md).')
-    ap.add_argument('--version', action='version', version=f'AST Merge {VERSION}')
+    ap.add_argument('--version', action='version', version=f'AST Combined {VERSION}')
     ap.add_argument('--week', type=int, help='one low week (same as --weeks N)')
     ap.add_argument('--weeks', help='low weeks in placement order (default 3,1,2)')
     ap.add_argument('--out')
@@ -1800,14 +1801,14 @@ def main():
     ap.add_argument('--slow-rom', action='store_true', help='leave FastROM off after the intro, as in the originals (tools/fastrom.py)')
     ap.add_argument('--msu', choices=['spc', 'dub'], help="MSU-1: Conn's SPC replacement or English dub (tools/msu.py)")
     ap.add_argument('--pictures', choices=['fr', 'de', 'ja-conn', 'ja-darkshade'], help="one language's slideshows, end-of-week screens and week card, or a Japanese title screen, and that language by default (tools/pictures.py)")
+    ap.add_argument('--sweep', action='store_true', help='testing: also write IMAGE.sweep, the hook addresses tools/mesen/verify.sh needs')
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
-    missing = [f'bszelda_ast{n}.smc' for n in range(1, 5) if not os.path.exists(f'{ROOT}/bszelda_ast{n}.smc')]
-    if missing:
-        sys.exit(f'missing {", ".join(missing)} in {ROOT}: the four Official version ROMs '
-                 '(bszelda.zeldalegends.net, see README.md)')
-    print(f'AST Merge {VERSION}')
+    print(f'AST Combined {VERSION}')
     import patchfiles
+    problems = patchfiles.roms(ROOT)
+    if problems:
+        sys.exit('\n'.join(problems) + f'\nfolder: {ROOT}\n(the four Official version ROMs from bszelda.zeldalegends.net; see README.md)')
     patchfiles.unpack(ROOT)
     global FASTROM, BOOT, QUICK, OPTIONS, PICTURES, MSU, DUB
     import options as OP
@@ -2096,15 +2097,17 @@ def main():
     s = sum(out) & 0xFFFF
     for base in (0x40FFC0, 0x00FFC0):
         out[base + 0x1C:base + 0x20] = (s ^ 0xFFFF).to_bytes(2, 'little') + s.to_bytes(2, 'little')
-    tag = ''.join(str(w) for w in weeks)
-    path = a.out or f'{ROOT}/build/ast_merged_w{tag}' + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + (f'_{a.pictures}' if a.pictures else '') + (f'_msu{a.msu}' if a.msu else '') + '.sfc'
+    tag = '' if weeks == [3, 1, 2] else '_w' + ''.join(str(w) for w in weeks)
+    path = a.out or os.path.join(paths.BUILD, 'ast-combined' + tag + (f'_boot{BOOT}' if BOOT else '') + ('_quick' if QUICK else '') + (f'_{a.pictures}' if a.pictures else '') + (f'_msu{a.msu}' if a.msu else '') + '.sfc')
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     open(path, 'wb').write(out)
-    # sidecar for the test sweeps: each week's mode dispatcher and room hook in this image
-    # (they move whenever the window banks are reassigned)
-    with open(path + '.sweep', 'w') as f:
-        f.write('# week dispatch roomhook\n')
-        for wk, d, r in sorted(sweep):
-            f.write(f'{wk} 0x{d:06X} 0x{r:06X}\n')
+    if a.sweep:
+        # sidecar for the test sweeps: each week's mode dispatcher and room hook in this image
+        # (they move whenever the window banks are reassigned)
+        with open(path + '.sweep', 'w') as f:
+            f.write('# week dispatch roomhook\n')
+            for wk, d, r in sorted(sweep):
+                f.write(f'{wk} 0x{d:06X} 0x{r:06X}\n')
     print(f'wrote {path} (checksum {s:04X})')
 
 

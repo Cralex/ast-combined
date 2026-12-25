@@ -28,7 +28,8 @@ import gfxsheets as G
 from weekswitch import Asm, BCC, BCS, BEQ, BNE, BPL, BRA, JMP
 from options import TIMELESS as OP_TIMELESS, ITEMFIX as OP_ITEMFIX
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import paths
+ROOT_DIR = paths.USER
 LANGS = {
     'es': ('ast_trans_esp.zip', 'BS Zelda AST S{w}.ips'),
     'fr': ('ast_trans_fr.zip', 'Version originale/Semaine_{w}.ips'),
@@ -77,7 +78,7 @@ class Week:
 
     def __init__(self, w, root=ROOT_DIR):
         self.week = w
-        self.rom, self.cdl = D.load(f'{root}/bszelda_ast{w}.smc', sorted(glob.glob(f'{root}/cdl/week{w}*.cdl')))
+        self.rom, self.cdl = D.load(f'{root}/bszelda_ast{w}.smc', paths.cdl(w))
         self.sheet = {}
         for i, a, p, n in G.sheets(self.rom):
             if p is not None:
@@ -455,7 +456,7 @@ GLYPH_FIX = 0x979015                # LDA $7E83A3 : CMP #$45 : BEQ $901E : RTL (
 SUB_PUNCT = {' ': 0x1F, '.': 0x1A, ',': 0x1B, "'": 0x1C, '!': 0x1E, '?': 0x12A, '-': 0x3F}
 SUB_SPEAKERS = {'A': (0x23, 0x24, 0x25, 0x2F), 'F': (0x26, 0x27, 0x28), 'Z': (0x20, 0x21, 0x22),
                 'S': (0x2D, 0x21, 0x31, 0x2E), 'O': (0x30, 0x31, 0x32, 0x28)}
-SUBS_ES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'subs_es.txt')
+SUBS_ES = os.path.join(paths.DATA, 'tools', 'subs_es.txt')
 
 
 def sub_decode(pic):

@@ -9,3 +9,4 @@ __pycache__/
 
 # Third-party patches the build reads (user-supplied, like the ROMs)
 patches/
+dist/

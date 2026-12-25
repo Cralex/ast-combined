@@ -20,8 +20,9 @@ Rules, chosen to avoid decoding data as code:
 - The 24 entries of the game-mode table ($80:80EE/$8106/$811E, all weeks) are entry points:
   a mode the playthroughs never entered (week 3's $15 at $02:8565) is otherwise never found.
 """
+import os
 import sys
-sys.path.insert(0, __file__.rsplit('/', 1)[0])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dis65816 as D
 
 CODE, DATA, SUB, MF, XF = D.CODE, 0x02, D.SUB, D.MF, D.XF

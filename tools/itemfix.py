@@ -22,7 +22,8 @@ PATCHES = {3: {'official': 'w3_itemfix_compl', 'mq': 'w3_itemfix_compl'},
            4: {'official': 'official_w4_itemfix_compl', 'mq': 'mq_w4_itemfix_compl'}}
 ROOM_BANKS = range(0x2A, 0x30)          # LoROM banks $AA-$AF
 TEXT_BANK = 0x3C                        # $BC
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import paths
+ROOT_DIR = paths.USER
 
 
 def kind(pc):
@@ -211,7 +212,7 @@ class Sites:
         self.report = []
         self.cdl = {}
         for w in (3, 4):
-            self.cdl[w] = D.load(f'{ROOT_DIR}/bszelda_ast{w}.smc', sorted(glob.glob(f'{ROOT_DIR}/cdl/week{w}*.cdl')))[1]
+            self.cdl[w] = D.load(paths.rom(w), paths.cdl(w))[1]
         self.free8a = FREE_8A
 
     def place(self, w, a, data, what):

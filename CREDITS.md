@@ -1,6 +1,6 @@
 # Credits
 
-AST Merge stands entirely on the work of the people who restored, translated and patched
+AST Combined stands entirely on the work of the people who restored, translated and patched
 *BS Zelda no Densetsu: Kodai no Sekiban* over more than twenty years. Everyone who made a patch
 offered on the patch page of [bszelda.zeldalegends.net](http://bszelda.zeldalegends.net/sekibanfiles.shtml)
 is listed below, whether or not this project uses that patch. Names are spelled as the site and
@@ -42,7 +42,7 @@ patches below.
 
 ### Patches read by the builder
 
-| Patch | By | In AST Merge |
+| Patch | By | In AST Combined |
 |---|---|---|
 | Master Quest Indoor patch | Duke Serkol, Euclid | MASTER QUEST, a new-game option |
 | Stronger boss patch | Con | STRONGER BOSSES, a new-game option |
@@ -74,7 +74,7 @@ TheRzarector, among others.
 
 ## Other patches on the site
 
-Not used by AST Merge, but part of the same restoration effort.
+Not used by AST Combined, but part of the same restoration effort.
 
 | Patch | By |
 |---|---|
@@ -100,7 +100,7 @@ Not used by AST Merge, but part of the same restoration effort.
 - Okibi: research notes.
 - The site and its maintainers, for hosting all of this for so long.
 
-## Tools used to make AST Merge
+## Tools used to make AST Combined
 
 - [Mesen2](https://github.com/SourMesen/Mesen2) by Sour: every test, the code/data logs the
   builder relies on, and its Lua scripting.
@@ -109,7 +109,7 @@ Not used by AST Merge, but part of the same restoration effort.
 - [zelda3](https://github.com/snesrev/zelda3) by snesrev: a C reimplementation of ALttP, used as
   a reference.
 
-## AST Merge
+## AST Combined
 
 - **Cralex**: the idea, project lead, the feature list and every design decision, play
   testing.

@@ -2459,6 +2459,30 @@ For users who start from the site's downloads:
 `patches/` builds an image byte-identical to `build/ast_merged_w312.sfc`. With an empty
 `patches/` the build completes, leaving every patch out (not played).
 
+**Name and release (same day).** The project is now **AST Combined**, like the repository, and
+the images are `build/ast-combined.sfc` (`_fr`, `_de`, `_ja-conn`, `_ja-darkshade`, `_msuspc`,
+`_msudub`; other week orders add `_wNNN`). The `.sweep` sidecar for `tools/mesen/verify.sh` is
+written only with `--sweep`. For players, instead of four ROMs to unzip and twenty patches to
+fetch one by one:
+- **Release zips** (`tools/make_release.py bundle`): per system the standalone program, the 20
+  patch zips the builder uses, exactly as the site has them (checked by MD5; the French and
+  German readmes allow passing the archives on unchanged, not applied to a ROM), README,
+  CREDITS and LICENSE; and a `-python` zip with the source instead of a program. Players add the
+  site's four ROM zips as downloaded. Nothing is downloaded automatically.
+- **The program** (`tools/ast_combined.py`; PyInstaller, built for Windows, macOS and Linux by
+  `.github/workflows/release.yml`): finds the ROMs, also inside the site's `ast1.zip` ...
+  `ast4.zip`, checks them against the Official version's MD5s (`tools/paths.py`), reports which
+  patches are there, offers a menu of the seven images, builds each in a fresh process (output
+  to `build/<image>.log`), and names Conn's MSU-1 files for an MSU-1 image.
+- `tools/paths.py`: the bundled data (`cdl/`) and the player's folder (ROMs, `patches/`,
+  `build/`) are separate, as the standalone program needs; paths no longer split on `/`
+  (Windows).
+
+**Checks.** The macOS program, unzipped from its release zip with the four ROM zips added (week
+1's as downloaded from the site), built the standard and English dub images byte-identical to
+the references, and reports missing ROMs clearly. The repository's English build is unchanged.
+The Windows and Linux programs are only built and started in CI (no ROMs there).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

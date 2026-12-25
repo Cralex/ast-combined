@@ -22,6 +22,7 @@ between the callers in the merged image):
   instead of $F0 frames) as the patch has them.
 """
 import dis65816 as D
+import paths
 from bosses import cpu
 from sword import ips, only, Sites
 from weekswitch import Asm, BEQ, BNE, BRA, BCC, BCS, BMI
@@ -290,7 +291,7 @@ class Dub:
                 for k in range(n):
                     P.pop(D.lorom_pc(a) + k, None)
             self.P[w] = P
-            orig[w], cdls[w] = D.load(f'{root}/bszelda_ast{w}.smc', sorted(glob.glob(f'{root}/cdl/week{w}*.cdl')))
+            orig[w], cdls[w] = D.load(f'{root}/bszelda_ast{w}.smc', paths.cdl(w))
         # each week's new bytes in an area that is zero in every week, where no other week's patch
         # writes, go into every week (unused there): banks the weeks share stay alike (week 4's
         # credit letters in $BE, its routines in $A4); in $BE (the dialogue font) also where the

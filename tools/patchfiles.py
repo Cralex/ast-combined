@@ -1,13 +1,21 @@
-"""Unpack the site's patch zips into the folders the builder reads.
+"""Find the four ROMs, and unpack the site's patch zips into the folders the builder reads.
+
+roms(): the four Official version ROMs, bszelda_ast1.smc ... bszelda_ast4.smc, in the user's
+folder, or inside any zip there (the site's ast1.zip ... ast4.zip, as downloaded): those are
+copied out next to it. Each is checked against the version AST Combined was made from.
 
 Most patches are read straight from their zip in patches/ (as downloaded from
 bszelda.zeldalegends.net). Six are read from folders; when a folder lacks its files and the zip
 is there, unpack() copies the needed members out of it (patches/ is the user's own folder and
 is never committed).
 """
+import glob
+import hashlib
 import io
 import os
 import zipfile
+
+import paths
 
 # folder: (zip, {file in the folder: member in the zip, or (nested zip, member)})
 FOLDERS = {
@@ -42,3 +50,32 @@ def unpack(root):
             with open(os.path.join(d, f), 'wb') as out:
                 out.write(data)
         print(f'patches: unpacked {len(missing)} file(s) from {zname} into patches/{folder}/')
+
+
+def roms(user=None):
+    """Returns a list of problems (empty when all four ROMs are there and as expected)."""
+    user = user or paths.USER
+    problems = []
+    for w in range(1, 5):
+        name = f'bszelda_ast{w}.smc'
+        p = os.path.join(user, name)
+        if not os.path.exists(p):
+            for zp in sorted(glob.glob(os.path.join(user, '*.zip'))):
+                try:
+                    z = zipfile.ZipFile(zp)
+                except zipfile.BadZipFile:
+                    continue
+                m = [n for n in z.namelist() if os.path.basename(n).lower() == name]
+                if m:
+                    with open(p, 'wb') as out:
+                        out.write(z.read(m[0]))
+                    print(f'roms: {name} taken from {os.path.basename(zp)}')
+                    break
+        if not os.path.exists(p):
+            problems.append(f'{name} not found (put the site\'s ast{w}.zip in the folder)')
+            continue
+        h = hashlib.md5(open(p, 'rb').read()).hexdigest()
+        if h != paths.MD5[w]:
+            problems.append(f'{name} is not the Official version AST Combined was made from '
+                            f'(MD5 {h}, expected {paths.MD5[w]}): download ast{w}.zip from the site again')
+    return problems

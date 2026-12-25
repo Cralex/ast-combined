@@ -1,0 +1,45 @@
+# Builds AST Combined's standalone program for Windows, macOS and Linux (tools/make_release.py exe).
+# The players' zips (program + the site's patches + docs) are put together afterwards with
+# tools/make_release.py bundle, on a machine that has the patches: they are never in this repository.
+name: release programs
+
+on:
+  push:
+    tags: ['prerelease-*', 'v*']
+  workflow_dispatch:
+
+jobs:
+  program:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            system: windows
+            file: ast-combined.exe
+          - os: macos-latest
+            system: macos
+            file: ast-combined
+          - os: ubuntu-22.04
+            system: linux
+            file: ast-combined
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyinstaller
+      - run: python tools/make_release.py exe
+      - name: smoke test (no ROMs here, so only the version and the folder check)
+        shell: bash
+        run: |
+          dist/${{ matrix.file }} --version
+          mkdir smoke && cp dist/${{ matrix.file }} smoke/
+          out=$(printf '\n\n' | smoke/${{ matrix.file }} || true)
+          echo "$out"
+          echo "$out" | grep -q "bszelda_ast1.smc not found"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ast-combined-${{ matrix.system }}
+          path: dist/${{ matrix.file }}

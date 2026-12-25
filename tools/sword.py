@@ -30,7 +30,8 @@ at once; with a setting off, the original code runs.
 import os
 import zipfile
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import paths
+ROOT_DIR = paths.USER
 
 import dis65816 as D
 import optionspage as OPG
@@ -225,7 +226,7 @@ def place(out, weeks, a, data, what):
     for W in weeks:
         if W.image_offset(p) != o:
             continue
-        cdl = D.load(f'{ROOT_DIR}/bszelda_ast{W.week}.smc', sorted(glob.glob(f'{ROOT_DIR}/cdl/week{W.week}*.cdl')))[1]
+        cdl = D.load(paths.rom(W.week), paths.cdl(W.week))[1]
         if any(cdl[p:p + n]):
             raise SystemExit(f'{what}: ${a:06X} is read in week {W.week}')
     out[o:o + n] = data
