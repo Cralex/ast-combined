@@ -9,7 +9,7 @@ an IPS tool.
 
 AST Combined contains **no game data**. It is a builder: you add the four ROMs from
 [bszelda.zeldalegends.net](http://bszelda.zeldalegends.net/sekibanfiles.shtml), and it makes the
-ROM on your computer.
+ROM on your computer, or in your browser with the web patcher.
 
 AST Combined is the work of the patch authors listed in [CREDITS.md](CREDITS.md), combined by
 Cralex and Claude (Anthropic's AI model), who wrote the builder. See [Credits](#credits).
@@ -35,6 +35,15 @@ Cralex and Claude (Anthropic's AI model), who wrote the builder. See [Credits](#
 Each feature needs its patch: a patch you don't download is simply left out.
 
 ## Quick start
+
+**In your browser** (the simplest way): download the four **Official version** ROMs from the
+site's [download page](http://bszelda.zeldalegends.net/sekibanfiles.shtml) (section *A, Patched
+Roms*, *Official Version*, weeks 1-4: `ast1.zip` to `ast4.zip`), open the
+[web patcher](https://cralex.github.io/ast-combined/), choose the four zips as they are, pick an
+image (the table below) and press *Build and download*. Nothing is uploaded: the page patches
+the ROMs in your browser, in a few seconds. It needs a current Firefox, Chrome, Edge or Safari.
+
+**With the program** (no browser needed, and it can name the MSU-1 audio files for you):
 
 1. Download the zip for your system from the
    [Releases page](https://github.com/Cralex/ast-combined/releases) (Windows, macOS or Linux)
@@ -157,6 +166,11 @@ combination of options has been played through. Known gaps:
   yet.
 - The eight Item Fix messages in Spanish, French, German and Japanese were written for this
   project; the translations didn't have them.
+- The MSU-1 images haven't been played by a person with Conn's real audio and video files.
+  Their hooks were checked in the emulator (which tracks are requested and when, against the
+  original MSU-1 weeks), but nobody has listened to the result yet.
+- The web patcher was tested in Chrome (all seven images built from the site's zips, a bare
+  `.smc` and a ROM without its header); Firefox, Edge and Safari haven't been tried yet.
 - TIMELESS together with the MSU-1 dub, and builds missing some of the patches, have not been
   played.
 
@@ -185,6 +199,9 @@ authors published them).
   week switch, the options pages, each patch, the slideshow packing, FastROM, MSU-1); their
   first lines say what they do.
 - `tools/msu_pack.py`: names Conn's MSU-1 files for an image.
+- `web/`: the web patcher (`index.html`, `patcher.js`). `tools/make_release.py web` builds the
+  images and makes a BPS patch for each (`tools/bps.py`; the patch's source is the four ROMs one
+  after the other, weeks 1-4), with the page and its `manifest.json`, into `build/web`.
 - `tools/mesen/`: Mesen2 test scripts (`verify.sh` runs the full regression against the
   original weeks).
 - `cdl/`: Mesen2 code/data logs from playthroughs of the original weeks (one flag byte per ROM

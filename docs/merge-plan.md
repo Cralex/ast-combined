@@ -2514,6 +2514,35 @@ so they get the same recolour (French: green in 38 of 44 slides, was 27; still l
   exits differ only in the known unstable entries (week 3: `004`, `01F`, `04D`; week 1: `038`).
   The Item Fix locksteps weren't run (nothing they cover changed).
 
+## 5as. Web patcher (2026-12-25)
+
+The user asked for a web patcher as another way to build. Running the builder in a browser
+(Pyodide) would mean a large download and minutes of building, so the page applies a patch made
+in advance instead: `tools/make_release.py web` builds the seven menu images from the checkout
+(4 at a time, into `build/web-images`), and for each writes a BPS patch whose source is the four
+Official ROMs one after the other (weeks 1-4, each 4 MB + its 512-byte header) and whose target is
+the image (`tools/bps.py`: source matches at any offset found through a 16-byte index every 8
+bytes, same-offset reads, fills as target copies, the rest stored; 3 s an image). The patches
+take 690 KB (standard) to 2.2 MB (French), 7.6 MB in all; `bps.apply` rebuilds each image exactly
+before it's written. `web/index.html` and `web/patcher.js` (no libraries, no build step) read
+the player's files (zips through `DecompressionStream`, or ROMs; any order; a ROM without its
+header gets the Official header, `$80` and zeros), know the weeks by size and CRC32
+(`manifest.json`), concatenate them, fetch the chosen image's patch and apply it, checking the
+source, target and patch CRC32s, and offer the image as a download. Nothing is uploaded. The
+MSU-1 images need Conn's files named by the program or `msu_pack.py` (a page can't rename files).
+
+The patches hold what the builder adds (our code, the patches' data, moved bytes it couldn't
+match); the ROMs' own bytes come from the player's copies. Publishing: any static host serving
+`build/web` as it is (GitHub Pages once the repo is public); the patches can't be made in CI, as
+CI has no ROMs.
+
+Checked: headless Chrome against a local server, with the site's `ast1.zip`, a zip made here,
+a bare `.smc`, a headerless ROM and a damaged zip: the four weeks found, the damaged file
+reported, all seven images built with the right size and CRC32 (about 80 ms each). The page
+itself (layout, image list) checked in a screenshot. Firefox wasn't run (starting it applied a
+pending Firefox update instead); Safari and Edge not tried. The file picker, drag and drop and
+the download itself haven't been clicked through by a person.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

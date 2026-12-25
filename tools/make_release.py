@@ -10,6 +10,12 @@ usage: make_release.py exe
              ast-combined-<version>-python.zip    the source (git HEAD) and the patches
            SYSTEM is windows, macos or linux; each zip holds the site's patch zips exactly as
            downloaded (checked against PATCHES below), never a ROM
+       make_release.py web [--images DIR] [--out DIR]
+           the web patcher (default DIR: build/web): web/index.html and web/patcher.js, a BPS
+           patch per image (from the four ROMs, one after the other, to the image; tools/bps.py)
+           and manifest.json. The images are built afresh from this checkout (into
+           build/web-images), or taken from --images DIR. Serve the folder as it is (any static
+           host); the page fetches its files relative to itself.
 
 The patches go out as their authors published them (the French and German readmes allow
 passing the archives on unchanged, not applied to a ROM). Players add the four ROMs.
@@ -131,20 +137,85 @@ def bundle(exes, out_dir):
         print(f'{zp} ({os.path.getsize(zp) // 1024} KB)')
 
 
+def build_images(folder):
+    """Build every image of the menu (tools/ast_combined.py IMAGES) into folder, 4 at a time."""
+    import ast_combined
+    os.makedirs(folder, exist_ok=True)
+    jobs = [(f'ast-combined{suffix}.sfc', args) for _, args, suffix in ast_combined.IMAGES]
+    running = []
+    for name, args in jobs:
+        log = open(os.path.join(folder, name + '.log'), 'w')
+        cmd = [sys.executable, os.path.join(REPO, 'tools', 'build_merged.py')] + args + ['--out', os.path.join(folder, name)]
+        running.append((name, subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=REPO)))
+        if len(running) == 4 or name == jobs[-1][0]:
+            for n, pr in running:
+                if pr.wait() != 0:
+                    sys.exit(f'web: building {n} failed (see {os.path.join(folder, n)}.log)')
+                print(f'built {n}')
+            running = []
+
+
+def web(images, out_dir):
+    import json
+    import zlib
+    import bps
+    import ast_combined
+    import build_merged
+    roms = []
+    for w in (1, 2, 3, 4):
+        data = open(paths.rom(w), 'rb').read()
+        if hashlib.md5(data).hexdigest() != paths.MD5[w]:
+            sys.exit(f'web: {paths.rom(w)} is not the Official version')
+        roms.append(data)
+    if images is None:
+        images = os.path.join(paths.BUILD, 'web-images')
+        build_images(images)
+    source = b''.join(roms)
+    commit = subprocess.check_output(['git', '-C', REPO, 'rev-parse', '--short', 'HEAD']).decode().strip()
+    if subprocess.check_output(['git', '-C', REPO, 'status', '--porcelain', '--untracked-files=no']).strip():
+        commit += '+changes'
+    if commit.endswith('+changes'):
+        print('web: warning: the checkout has uncommitted changes')
+    os.makedirs(os.path.join(out_dir, 'patches'), exist_ok=True)
+    notes = {'_msuspc': "needs Conn's MSU-1 song files", '_msudub': "needs Conn's MSU-1 dub files"}
+    manifest = {'version': f'{build_merged.VERSION} ({commit})',
+                'roms': [{'week': w, 'size': len(d), 'crc32': zlib.crc32(d)} for w, d in zip((1, 2, 3, 4), roms)],
+                'images': []}
+    for label, _, suffix in ast_combined.IMAGES:
+        name = f'ast-combined{suffix}.sfc'
+        target = open(os.path.join(images, name), 'rb').read()
+        patch = bps.encode(source, target)
+        assert bps.apply(source, patch) == target
+        pname = f'patches/ast-combined{suffix}.bps'
+        open(os.path.join(out_dir, pname), 'wb').write(patch)
+        manifest['images'].append({'label': label, 'file': name, 'patch': pname, 'size': len(target),
+                                   'crc32': zlib.crc32(target), 'msu': suffix.startswith('_msu'),
+                                   **({'note': notes[suffix]} if suffix in notes else {})})
+        print(f'{pname} ({len(patch) // 1024} KB)')
+    for f in ('index.html', 'patcher.js'):
+        open(os.path.join(out_dir, f), 'wb').write(open(os.path.join(REPO, 'web', f), 'rb').read())
+    with open(os.path.join(out_dir, 'manifest.json'), 'w') as f:
+        json.dump(manifest, f, indent=1)
+    print(f'{out_dir}: serve this folder')
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('what', choices=['exe', 'bundle'])
+    ap.add_argument('what', choices=['exe', 'bundle', 'web'])
+    ap.add_argument('--images', help='web: take the images from this folder instead of building them')
     ap.add_argument('--exe', action='append', default=[], help='SYSTEM=PATH (windows, macos, linux)')
-    ap.add_argument('--out', default=os.path.join(REPO, 'build', 'release'))
+    ap.add_argument('--out')
     a = ap.parse_args()
     if a.what == 'exe':
         exe()
+    elif a.what == 'web':
+        web(a.images, a.out or os.path.join(REPO, 'build', 'web'))
     else:
         exes = dict(x.split('=', 1) for x in a.exe)
         bad = set(exes) - {'windows', 'macos', 'linux'}
         if bad:
             sys.exit(f'bundle: unknown system {bad}')
-        bundle(exes, a.out)
+        bundle(exes, a.out or os.path.join(REPO, 'build', 'release'))
 
 
 if __name__ == '__main__':

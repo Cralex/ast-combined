@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AST Combined: web patcher</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; color: #222; background: #fafaf7; }
+  h1 { margin-bottom: 0; }
+  h2 { font-size: 1.1rem; margin-top: 1.8rem; }
+  .sub { color: #666; margin-top: .2rem; }
+  .drop { display: block; border: 2px dashed #8a8; border-radius: 8px; padding: 1.6rem; text-align: center; cursor: pointer; background: #fff; }
+  .drop.over { background: #eef7ee; }
+  .drop input { display: none; }
+  .weeks { list-style: none; padding: 0; display: flex; gap: 1.2rem; }
+  .weeks .ok { color: #286b28; font-weight: 600; }
+  .weeks .missing { color: #999; }
+  .notes { color: #555; font-size: .9rem; }
+  .images label { display: block; padding: .35rem 0; }
+  .images small { color: #666; margin-left: 1.6rem; }
+  button { font-size: 1rem; padding: .5rem 1.2rem; }
+  .status { font-weight: 600; }
+  footer { margin-top: 3rem; font-size: .85rem; color: #666; }
+</style>
+</head>
+<body>
+<h1>AST Combined</h1>
+<p class="sub">BS Zelda: Ancient Stone Tablets, weeks 1-4 in one cartridge. <span id="version"></span></p>
+
+<p>This page builds the AST Combined image from your copies of the four <b>Official version</b> ROMs
+from the site's <a href="http://bszelda.zeldalegends.net/sekibanfiles.shtml">download page</a>
+(section <i>A, Patched Roms</i>, <i>Official Version</i>, weeks 1-4: <code>ast1.zip</code> to
+<code>ast4.zip</code>). Choose them as downloaded; there's no need to unzip them.
+Everything happens in your browser: the ROMs are not uploaded anywhere.</p>
+
+<div id="app"><noscript>The patcher needs JavaScript.</noscript>Loading...</div>
+
+<p>The game's options (the languages, Master Quest, the other patches) are chosen in the game, on the
+file menu's OPTIONS page and the new-game page: one image has them all. How to play, the
+MSU-1 audio files and the program to build without a browser are in the
+<a href="https://github.com/Cralex/ast-combined#readme">README</a>.</p>
+
+<footer>
+AST Combined is made from the work of many people: see the
+<a href="https://github.com/Cralex/ast-combined/blob/main/CREDITS.md">credits</a>.
+Please don't share the built image; share this page instead.
+</footer>
+<script type="module" src="patcher.js"></script>
+</body>
+</html>
