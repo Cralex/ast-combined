@@ -1,0 +1,85 @@
+{
+ "version": "Prerelease 1 (a81d386)",
+ "roms": [
+  {
+   "week": 1,
+   "size": 4194816,
+   "crc32": 3648374932
+  },
+  {
+   "week": 2,
+   "size": 4194816,
+   "crc32": 4169896674
+  },
+  {
+   "week": 3,
+   "size": 4194816,
+   "crc32": 153801340
+  },
+  {
+   "week": 4,
+   "size": 4194816,
+   "crc32": 3974791041
+  }
+ ],
+ "images": [
+  {
+   "label": "Standard (English slideshows, all languages selectable)",
+   "file": "ast-combined.sfc",
+   "patch": "patches/ast-combined.bps",
+   "size": 8388608,
+   "crc32": 4184155265,
+   "msu": false
+  },
+  {
+   "label": "French slideshows and end screens",
+   "file": "ast-combined_fr.sfc",
+   "patch": "patches/ast-combined_fr.bps",
+   "size": 8388608,
+   "crc32": 1154064951,
+   "msu": false
+  },
+  {
+   "label": "German slideshows and end screens",
+   "file": "ast-combined_de.sfc",
+   "patch": "patches/ast-combined_de.bps",
+   "size": 8388608,
+   "crc32": 2538326220,
+   "msu": false
+  },
+  {
+   "label": "Japanese title screen, Conn's",
+   "file": "ast-combined_ja-conn.sfc",
+   "patch": "patches/ast-combined_ja-conn.bps",
+   "size": 8388608,
+   "crc32": 1781628662,
+   "msu": false
+  },
+  {
+   "label": "Japanese title screen, Darkshade's",
+   "file": "ast-combined_ja-darkshade.sfc",
+   "patch": "patches/ast-combined_ja-darkshade.bps",
+   "size": 8388608,
+   "crc32": 2557106691,
+   "msu": false
+  },
+  {
+   "label": "MSU-1: Conn's SPC replacement (orchestrated songs)",
+   "file": "ast-combined_msuspc.sfc",
+   "patch": "patches/ast-combined_msuspc.bps",
+   "size": 8388608,
+   "crc32": 742875354,
+   "msu": true,
+   "note": "needs Conn's MSU-1 song files"
+  },
+  {
+   "label": "MSU-1: Conn's English dub (voiced broadcast, intro video)",
+   "file": "ast-combined_msudub.sfc",
+   "patch": "patches/ast-combined_msudub.bps",
+   "size": 8388608,
+   "crc32": 3641784984,
+   "msu": true,
+   "note": "needs Conn's MSU-1 dub files"
+  }
+ ]
+}
