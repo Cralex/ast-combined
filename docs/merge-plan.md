@@ -2441,6 +2441,24 @@ tracks and an 8 MB `.msu`:
 - The `.msu` header: the seek goes to the week's offset (tested at `$00100000`).
 The English and SPC replacement images are unchanged. 40 of 64 windows used.
 
+## 5aq. Prerelease 1 (2026-12-24)
+
+The state of 5ap is **Prerelease 1**, the first public version (`build_merged.py --version`).
+For users who start from the site's downloads:
+- `python3 tools/build_merged.py` with no options builds the release layout (weeks 3, 1, 2) and
+  says which ROM is missing if one is.
+- `tools/patchfiles.py`: the six patches read from folders (`indoors`, `mq`, `itemfix`,
+  `mascots`, `timeless` (the clockhide version), `strong_bosses`) are unpacked from the site's
+  zips (`indoorsf.zip`, `mqindoors.zip`, `itemfix.zip`, `ast_mascot.zip` with Terra's zip inside,
+  `ast_timeless.zip`, `ast_str_boss.zip`) when the folder lacks them. Their files are the same
+  bytes as the ones used so far.
+- README rewritten for players (downloads, building, options, MSU-1 files); `CREDITS.md` lists
+  everyone who made a patch on the site.
+
+**Checks.** A fresh copy of the repository (tracked files only) with only the site's zips in
+`patches/` builds an image byte-identical to `build/ast_merged_w312.sfc`. With an empty
+`patches/` the build completes, leaving every patch out (not played).
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

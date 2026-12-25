@@ -1,6 +1,10 @@
-"""Proof of concept: week 4 and one other week in a single 8 MB ExHiROM image.
+"""AST Merge: the four weeks of BS Zelda: Ancient Stone Tablets in one 8 MB ExHiROM image.
 
-usage: build_merged.py --week N [--out build/ast_merged_wN.sfc]
+usage: build_merged.py [--weeks 3,1,2] [--msu spc|dub] [--pictures LANG] [--out FILE]
+       (default: build/ast_merged_w312.sfc; --help lists every option; README.md explains them)
+
+The layout below was first written for week 4 and one low week; the release places three low
+weeks (3, 1, 2) the same way, sharing banks where they are equal (docs/merge-plan.md).
 
 Layout of the 8 MB image (file offsets; "LoROM bank n" = 32 KB at n*0x8000 of a week's image):
 
@@ -1772,14 +1776,21 @@ def build(W4, lows, hooked, pack):
     return out, failures, bad_alias, total, nwin, low_fail
 
 
+VERSION = 'Prerelease 1'
+
+
 def weeks_arg(a):
+    if not a.weeks and not a.week:
+        a.weeks = '3,1,2'                   # the release layout
     return [int(x) for x in a.weeks.split(',')] if a.weeks else [a.week]
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=f'AST Merge {VERSION}: builds one ROM holding all four weeks '
+                                 'from the four Official version ROMs (see README.md).')
+    ap.add_argument('--version', action='version', version=f'AST Merge {VERSION}')
     ap.add_argument('--week', type=int, help='one low week (same as --weeks N)')
-    ap.add_argument('--weeks', help='low weeks in placement order, e.g. 3,1')
+    ap.add_argument('--weeks', help='low weeks in placement order (default 3,1,2)')
     ap.add_argument('--out')
     ap.add_argument('--no-hooks', action='store_true', help='share only identical data banks')
     ap.add_argument('--only', help='hook only these banks, e.g. 81,86 (for testing)')
@@ -1791,6 +1802,13 @@ def main():
     ap.add_argument('--pictures', choices=['fr', 'de', 'ja-conn', 'ja-darkshade'], help="one language's slideshows, end-of-week screens and week card, or a Japanese title screen, and that language by default (tools/pictures.py)")
     ap.add_argument('--no-pack-slides', action='store_true', help='keep each slide\'s banks as they are (no tools/slides.py)')
     a = ap.parse_args()
+    missing = [f'bszelda_ast{n}.smc' for n in range(1, 5) if not os.path.exists(f'{ROOT}/bszelda_ast{n}.smc')]
+    if missing:
+        sys.exit(f'missing {", ".join(missing)} in {ROOT}: the four Official version ROMs '
+                 '(bszelda.zeldalegends.net, see README.md)')
+    print(f'AST Merge {VERSION}')
+    import patchfiles
+    patchfiles.unpack(ROOT)
     global FASTROM, BOOT, QUICK, OPTIONS, PICTURES, MSU, DUB
     import options as OP
     OPTIONS = OP.parse(a.options)
@@ -1799,7 +1817,7 @@ def main():
     BOOT = a.boot
     if BOOT and BOOT != 4 and BOOT not in weeks_arg(a):
         sys.exit(f'--boot {BOOT}: not a week in this image')
-    weeks = [int(x) for x in a.weeks.split(',')] if a.weeks else [a.week]
+    weeks = weeks_arg(a)
     if None in weeks or len(set(weeks)) != len(weeks) or not all(w in (1, 2, 3) for w in weeks) or len(weeks) > 3:
         sys.exit('give --week N or --weeks N,M,... (weeks 1-3, each once)')
     pack = not a.no_pack_slides
