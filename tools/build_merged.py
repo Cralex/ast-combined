@@ -1793,7 +1793,7 @@ def build(W4, lows, hooked, pack):
     return out, failures, bad_alias, total, nwin, low_fail
 
 
-VERSION = 'Prerelease 1'
+VERSION = 'Prerelease 2'
 
 
 def weeks_arg(a):

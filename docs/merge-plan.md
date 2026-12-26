@@ -2605,6 +2605,12 @@ in weeks 3 and 4 the one-frame offset varies by a frame in places, but every fra
 one of his. Contact sheets of frames 250-2500: the logo, the town scenes, the file menu, the
 title, as in his.
 
+## 5av. Prerelease 2 (2026-12-26)
+
+The state of 5au is **Prerelease 2** (`build_merged.py --version`; tag `prerelease-2`). Changes
+from Prerelease 1: the MSU-1 dub's intro video (5au) and the web patcher's MSU-1 files step
+(5at). The images other than the dub are byte-identical to Prerelease 1's.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
