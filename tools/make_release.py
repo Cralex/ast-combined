@@ -189,7 +189,7 @@ def web(images, out_dir):
         pname = f'patches/ast-combined{suffix}.bps'
         open(os.path.join(out_dir, pname), 'wb').write(patch)
         manifest['images'].append({'label': label, 'file': name, 'patch': pname, 'size': len(target),
-                                   'crc32': zlib.crc32(target), 'msu': suffix.startswith('_msu'),
+                                   'crc32': zlib.crc32(target), 'msu': suffix[4:] if suffix.startswith('_msu') else False,
                                    **({'note': notes[suffix]} if suffix in notes else {})})
         print(f'{pname} ({len(patch) // 1024} KB)')
     for f in ('index.html', 'patcher.js'):

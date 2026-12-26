@@ -2550,6 +2550,30 @@ mouse clicks on an image and *Build and download* for the standard, French and d
 downloaded file identical to `build/`'s. Firefox (with updates off in its test profile) ran the
 local harness: all seven images exact, about 0.4 s each. Not tried: Safari, Edge, drag and drop.
 
+## 5at. Web patcher: MSU-1 files (2026-12-26)
+
+For players without the program (asked for by an Android user with Conn's dub files), the page
+has a step 4, shown when an MSU-1 image is chosen. It takes Conn's files as he names them and
+does what `tools/msu_pack.py` does (`msuFiles` in `web/patcher.js`, the same rules):
+- dub: the joined `.msu` (`ASTV`, the four offsets, the videos) is a Blob of the header and the
+  chosen File objects, so the browser streams it from disk without loading it; the tracks get the
+  `N*10+t` names in a table, each with a link that saves a renamed copy (a File Blob, not read).
+- spc: week 4's tracks (else the lowest week's) keep their numbers; the `.msu` is empty.
+- Files with other names are listed as not used (with Conn's `4-5a` bad-ending hint for the dub).
+- A week without its video gets a warning: the seek routine (5ap) finds offset 0 and plays from
+  the start of the file (header and week 1), not the slideshow. `msu_pack.py` writes 0 the same
+  way; all four videos are needed.
+- The file input has no `accept` filter (phones may grey out unknown types like `.pcm`).
+`manifest.json`'s `msu` is now `'spc'`/`'dub'` (was true).
+
+**Checks** (headless Chrome, the page served locally): stand-in files for all 17 dub tracks, the
+`4-5a` track, four videos and a stray file; the dub's `.msu` and all 17 renamed copies, and the
+SPC's 5 tracks and empty `.msu`, byte-identical to `msu_pack.py`'s. Three 300 MB videos
+(week 3's missing): the 900 MB `.msu` in 1.5 s, identical, with the warning shown. The step is
+hidden for the other images; the layout checked at phone width (412 px). Clicking all 17 links
+at once let Chrome save only the first 9 (its burst limit); one at a time, all were saved. Not
+tried: a real phone, Conn's real files.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

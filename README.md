@@ -43,7 +43,7 @@ Roms*, *Official Version*, weeks 1-4: `ast1.zip` to `ast4.zip`), open the
 image (the table below) and press *Build and download*. Nothing is uploaded: the page patches
 the ROMs in your browser, in a few seconds. It needs a current Firefox, Chrome, Edge or Safari.
 
-**With the program** (no browser needed, and it can name the MSU-1 audio files for you):
+**With the program** (no browser needed):
 
 1. Download the zip for your system from the
    [Releases page](https://github.com/Cralex/ast-combined/releases) (Windows, macOS or Linux)
@@ -84,6 +84,11 @@ program asks for the folder holding them and names them for the image (for the d
 week's track t becomes track N*10+t for week N, and the four weeks' videos go into one `.msu`
 file). The tracks are hard links where possible, so no extra space is used. Later:
 `ast-combined msu dub build/ast-combined_msudub.sfc FOLDER` (or `spc`).
+
+The web patcher does the same in its step 4, for phones and anyone without the program: choose
+Conn's files there (the page reads only their names, and for the dub joins the four videos into
+the image's `.msu`), download the `.msu`, then rename the tracks as the page lists them (or save
+renamed copies from its links).
 
 ## With Python instead
 
@@ -171,7 +176,9 @@ combination of options has been played through. Known gaps:
   original MSU-1 weeks), but nobody has listened to the result yet.
 - The web patcher was tested in Chrome (the live page: the files chosen, three images built and
   downloaded, identical to the program's) and Firefox (all seven images); Edge and Safari
-  haven't been tried yet, and drag and drop has only been tried by hand-written test code.
+  haven't been tried yet, and drag and drop has only been tried by hand-written test code. Its
+  MSU-1 step gives the same files as the program (tested in Chrome with stand-in files, not
+  Conn's real ones, and not yet on a phone).
 - TIMELESS together with the MSU-1 dub, and builds missing some of the patches, have not been
   played.
 
