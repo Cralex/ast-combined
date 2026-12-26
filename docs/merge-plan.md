@@ -2574,6 +2574,37 @@ hidden for the other images; the layout checked at phone width (412 px). Clickin
 at once let Chrome save only the first 9 (its burst limit); one at a time, all were saved. Not
 tried: a real phone, Conn's real files.
 
+## 5au. MSU-1 dub: the intro video fixed (2026-12-26)
+
+A player reported the dub's video didn't display properly. Tested with Conn's real files (his
+Drive's "Original SPC" set, `w1_orig.7z`-`w4_orig.7z`: per week a 358 MB `.msu` video and the
+`.pcm` tracks), joined by `msu_pack.py` (a 1.43 GB `.msu`): the Prerelease 1 image showed a grid
+of coloured squares where the video should be (the colours followed the video's palette),
+while Conn's patched week 1 showed the St.GIGA logo and the BS-X town scenes.
+
+**Cause.** The player (Conn's, at `$C1:F000`, placed in the image's lower half of a bank, so its
+addresses move down by `$8000`) uploads its tilemap and tables with `LDX #$F286 : LDA #$C1 :
+STX $0B : STA $0A : JSR $F6D8`, a routine that copies `$0A`-`$0C` to the DMA source. The builder
+rewrote the bank (`$0A` is a bank variable in that bank) but not the address: the uploads read
+`$C0:F286` instead of `$C0:7286`, so every 8x8 cell of the screen showed the same few tiles. The
+video stream itself, the seek, the HDMA tables (`LDY #$F288 : STY $4312`, already moved by the
+"slideshow DMA address" rule) and the palette were right. The earlier checks (5ap) used a
+`.msu` of zeros, which can't show a picture.
+
+**Fix** (`build_merged.patch`, "slideshow pointer"): in slideshow code, a 16-bit immediate of
+`$8000` or more stored next to a bank variable (at the variable's address + 1) is moved down by
+`$8000` when a slideshow bank (`$C0`+) is stored to that variable within a few instructions.
+It fires 4 times a week in the dub builds (`$F0D3`, `$F0F7`, `$F11B`, `$F13F`) and nowhere else:
+the standard and SPC replacement images are byte-identical; the dub image differs in those 16
+bytes and the checksum.
+
+**Checks** (Mesen, no input, Conn's real files): each week (the release image for week 1,
+`--boot 2/3/4` for the others) against Conn's patched original week with the same week's files,
+every frame from 600 to 900: our frames are his, one frame later (our seek is one frame later);
+in weeks 3 and 4 the one-frame offset varies by a frame in places, but every frame of ours is
+one of his. Contact sheets of frames 250-2500: the logo, the town scenes, the file menu, the
+title, as in his.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

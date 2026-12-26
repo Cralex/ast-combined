@@ -173,7 +173,9 @@ combination of options has been played through. Known gaps:
   project; the translations didn't have them.
 - The MSU-1 images haven't been played by a person with Conn's real audio and video files.
   Their hooks were checked in the emulator (which tracks are requested and when, against the
-  original MSU-1 weeks), but nobody has listened to the result yet.
+  original MSU-1 weeks), but nobody has listened to the result yet. The dub's intro video was
+  checked in the emulator with Conn's real files: all four weeks show it as his patched weeks
+  do. (In Prerelease 1 the dub's video was garbled, a grid of coloured squares; fixed after it.)
 - The web patcher was tested in Chrome (the live page: the files chosen, three images built and
   downloaded, identical to the program's) and Firefox (all seven images); Edge and Safari
   haven't been tried yet, and drag and drop has only been tried by hand-written test code. Its

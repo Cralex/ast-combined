@@ -446,6 +446,15 @@ def patch(W, out, counts):
                 break
             if mj in flow:
                 break
+    def slide_bank_near(k, v):
+        """A slideshow bank ($C0 and up) loaded and stored to v within a few instructions of k."""
+        for i in range(max(0, k - 4), min(k + 4, len(ins))):
+            if ins[i][3] == 'LDA' and ins[i][4] in ('imm8', 'immM') and (ins[i][6] & 0xFF) >= 0xC0:
+                if any(ins[t][3] == 'STA' and ins[t][4] in ('dp', 'abs') and ins[t][6] == v
+                       for t in range(i + 1, min(i + 4, len(ins)))):
+                    return True
+        return False
+
     if bankvars:
         print(f'  week {W.week} bank variables in RAM: ' + ' '.join(f'${v:04X}' for v in sorted(bankvars)))
     for v in sorted(scratch):
@@ -530,6 +539,13 @@ def patch(W, out, counts):
                                 put(pc, length, val); note('DMA bank')
                         elif intro and (o2 & 0xF) == 2 and operand >= 0x8000:
                             put(pc, length, operand - 0x8000); note('slideshow DMA address')
+                        break
+                    if intro and wide and operand >= 0x8000 and is_bankvar(o2 - 1, pc) \
+                            and slide_bank_near(k, o2 - 1):
+                        # an address in a slideshow bank passed next to its bank variable (the
+                        # MSU-1 dub's video: LDX #$F286 : LDA #$C1 : STX $0B : STA $0A, then a
+                        # routine copies $0A-$0C to a DMA source): moved with its bank
+                        put(pc, length, operand - 0x8000); note('slideshow pointer')
                         break
                     if is_bankvar(o2, pc) and mode2 in ('dp', 'abs'):
                         v = operand & 0xFF
