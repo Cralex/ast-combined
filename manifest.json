@@ -1,5 +1,5 @@
 {
- "version": "Prerelease 1 (a81d386)",
+ "version": "Prerelease 1 (24d75f2)",
  "roms": [
   {
    "week": 1,
@@ -69,7 +69,7 @@
    "patch": "patches/ast-combined_msuspc.bps",
    "size": 8388608,
    "crc32": 742875354,
-   "msu": true,
+   "msu": "spc",
    "note": "needs Conn's MSU-1 song files"
   },
   {
@@ -78,7 +78,7 @@
    "patch": "patches/ast-combined_msudub.bps",
    "size": 8388608,
    "crc32": 3641784984,
-   "msu": true,
+   "msu": "dub",
    "note": "needs Conn's MSU-1 dub files"
   }
  ]

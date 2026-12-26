@@ -149,6 +149,59 @@ export async function buildImage(manifest, weeks, image, base = '.') {
   return applyBps(source, new Uint8Array(await res.arrayBuffer()));
 }
 
+// ---- MSU-1 files (as tools/msu_pack.py names them) ----
+
+const PCM = /^bszelda_ast([1-4])-(\d+)\.pcm$/i, VIDEO = /^bszelda_ast([1-4])\.msu$/i;
+
+// Conn's files (File objects, as he names them) for an MSU-1 image named base (without .sfc).
+// kind 'dub': week N's track t becomes base-{N*10+t}.pcm; base.msu is 'ASTV', each week's offset
+// (uint32, weeks 1-4, 0 for a week not given), then the weeks' videos. kind 'spc': one week's
+// tracks (week 4's if given) keep their numbers; base.msu is empty.
+// Returns {renames: [{file, name}], msu: Blob, tracks: {week: count}, videos: [week], unused: [name]}.
+export function msuFiles(kind, base, files) {
+  const pcm = {}, video = {}, unused = [];
+  for (const f of files) {
+    let m;
+    if ((m = PCM.exec(f.name))) (pcm[+m[1]] ||= {})[+m[2]] = f;
+    else if (kind === 'dub' && (m = VIDEO.exec(f.name))) video[+m[1]] = f;
+    else unused.push(f.name);
+  }
+  const weeks = Object.keys(pcm).map(Number).sort();
+  const renames = [], tracks = {};
+  if (kind === 'spc') {
+    const w = weeks.includes(4) ? 4 : weeks[0];
+    for (const v of weeks) if (v !== w) unused.push(...Object.values(pcm[v]).map(f => f.name));
+    if (w) {
+      for (const [t, f] of Object.entries(pcm[w]).sort((a, b) => a[0] - b[0])) renames.push({ file: f, name: `${base}-${t}.pcm` });
+      tracks[w] = renames.length;
+    }
+    return { renames, msu: new Blob([]), tracks, videos: [], unused };
+  }
+  for (const w of weeks) {
+    const list = Object.entries(pcm[w]).sort((a, b) => a[0] - b[0]);
+    for (const [t, f] of list) renames.push({ file: f, name: `${base}-${w * 10 + +t}.pcm` });
+    tracks[w] = list.length;
+  }
+  const header = new DataView(new ArrayBuffer(20));
+  [0x41, 0x53, 0x54, 0x56].forEach((c, i) => header.setUint8(i, c));      // 'ASTV'
+  let at = 20;
+  const parts = [header.buffer];
+  for (const w of [1, 2, 3, 4]) {
+    if (!video[w]) continue;
+    header.setUint32(4 * w, at, true);
+    at += video[w].size;
+    parts.push(video[w]);
+  }
+  return { renames, msu: new Blob(parts), tracks, videos: Object.keys(video).map(Number).sort(), unused };
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 600000);
+}
+
 // ---- the page ----
 
 function el(tag, attrs = {}, ...kids) {
@@ -205,21 +258,65 @@ async function page() {
     status.textContent = `Building ${im.file}...`;
     try {
       const out = await buildImage(manifest, state.weeks, im);
-      const url = URL.createObjectURL(new Blob([out], { type: 'application/octet-stream' }));
-      const a = el('a', { href: url, download: im.file }, im.file);
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      status.textContent = `Done: ${im.file} (check your downloads).` + (im.msu ? ' This image needs Conn\'s MSU-1 audio files: see the README.' : '');
+      download(new Blob([out], { type: 'application/octet-stream' }), im.file);
+      status.textContent = `Done: ${im.file} (check your downloads).` + (im.msu ? ' This image needs Conn\'s MSU-1 files: see step 4.' : '');
     } catch (e) {
       status.textContent = `Failed: ${e.message}`;
     }
     refresh();
   });
   refresh();
+
+  // 4. MSU-1 files: shown when an MSU-1 image is chosen. Only the file names are read (and, for
+  // the dub, the four videos are joined into one download), so the audio is never loaded.
+  const msuInput = el('input', { type: 'file', multiple: '', id: 'msufiles' });   // no accept: phones may grey out .pcm
+  const msuDrop = el('label', { class: 'drop', for: 'msufiles' }, '', msuInput);
+  const msuIntro = el('p'), msuOut = el('div', { class: 'msu' });
+  const msuStep = el('div', {}, el('h2', {}, '4. MSU-1 files'), msuIntro, msuDrop, msuOut);
+  let msuChosen = [];
+  const msuRefresh = () => {
+    const im = manifest.images[+images.querySelector('input[name=image]:checked').value];
+    msuStep.hidden = !im.msu;
+    if (!im.msu) return;
+    const kind = im.msu === 'spc' ? 'spc' : 'dub', base = im.file.replace(/\.sfc$/i, '');
+    msuIntro.textContent = kind === 'dub'
+      ? `${im.file} needs Conn's English dub files, as downloaded: the tracks bszelda_ast1-1.pcm to bszelda_ast4-5.pcm and the videos bszelda_ast1.msu to bszelda_ast4.msu. Choose them here (you can do this without building again). The page joins the four videos into ${base}.msu and lists the new name of each track. Nothing is uploaded, and the tracks aren't read.`
+      : `${im.file} needs Conn's SPC replacement tracks, as downloaded (bszelda_ast4-1.pcm and so on; one week's set serves all four weeks). Choose them here (you can do this without building again). The page lists the new name of each track and makes the empty ${base}.msu that some emulators look for. Nothing is uploaded.`;
+    msuDrop.firstChild.textContent = kind === 'dub' ? 'Drop the .pcm and .msu files here, or click to choose them' : 'Drop the .pcm files here, or click to choose them';
+    if (!msuChosen.length) { msuOut.replaceChildren(); return; }
+    const r = msuFiles(kind, base, msuChosen);
+    const kids = [];
+    const found = [1, 2, 3, 4].map(w => `Week ${w}: ${r.tracks[w] || 0} track${r.tracks[w] === 1 ? '' : 's'}` + (kind === 'dub' ? `, video ${r.videos.includes(w) ? 'found' : 'missing'}` : ''));
+    kids.push(el('ul', { class: 'notes' }, ...found.filter((_, k) => kind === 'dub' || r.tracks[k + 1]).map(t => el('li', {}, t))));
+    if (r.unused.length) kids.push(el('p', { class: 'notes' }, 'Not used: ' + r.unused.join(', ')
+      + (kind === 'dub' && r.unused.some(n => /ast4-5a\.pcm$/i.test(n)) ? ' (to use the other bad ending, rename bszelda_ast4-5a.pcm to bszelda_ast4-5.pcm first, as Conn\'s readme says)' : '')));
+    if (kind === 'dub' && r.videos.length < 4) kids.push(el('p', { class: 'notes' }, `The video of week ${[1, 2, 3, 4].filter(w => !r.videos.includes(w)).join(', ')} is missing: choose all four videos, or that week's intro won't play properly.`));
+    const save = el('button', {}, `Download ${base}.msu`);
+    save.addEventListener('click', () => download(r.msu, `${base}.msu`));
+    kids.push(el('p', {}, save, kind === 'dub' ? ` (${(r.msu.size / 1048576).toFixed(1)} MB)` : ''));
+    if (r.renames.length) {
+      kids.push(el('p', {}, `Then rename the tracks in your file manager as below, and put them, ${base}.msu and ${im.file} in one folder. (If you renamed the image, use its new name in place of ${base}.) Or save a renamed copy of each with its link, if your phone has room for a second copy.`));
+      kids.push(el('table', {}, el('tr', {}, el('th', {}, 'Conn\'s file'), el('th', {}, 'New name')),
+        ...r.renames.map(({ file, name }) => {
+          const a = el('a', { href: '#' }, name);
+          a.addEventListener('click', e => { e.preventDefault(); download(file, name); });
+          return el('tr', {}, el('td', {}, file.name), el('td', {}, a));
+        })));
+    }
+    msuOut.replaceChildren(...kids);
+  };
+  const msuAdd = files => { msuChosen = [...msuChosen.filter(f => !files.some(g => g.name === f.name)), ...files]; msuRefresh(); };
+  msuInput.addEventListener('change', () => msuAdd([...msuInput.files]));
+  msuDrop.addEventListener('dragover', e => { e.preventDefault(); msuDrop.classList.add('over'); });
+  msuDrop.addEventListener('dragleave', () => msuDrop.classList.remove('over'));
+  msuDrop.addEventListener('drop', e => { e.preventDefault(); msuDrop.classList.remove('over'); msuAdd([...e.dataTransfer.files]); });
+  images.addEventListener('change', msuRefresh);
+  msuRefresh();
+
   app.replaceChildren(
     el('h2', {}, '1. The four ROMs'), drop, weekList, notes,
     el('h2', {}, '2. The image'), images,
-    el('h2', {}, '3. Build'), button, status);
+    el('h2', {}, '3. Build'), button, status, msuStep);
 }
 
 page();
