@@ -2730,6 +2730,12 @@ garbage. The other frames are the same as before, apart from the witch's animati
 which also differs between two runs of the unchanged image. The final results screens are
 identical.
 
+## 5ba. Prerelease 4 (2026-12-28)
+
+The state of 5az is **Prerelease 4** (`build_merged.py --version`; tag `prerelease-4`). Changes
+from Prerelease 3: the dub's IRQ handler (5ay) and the black screen before the results (5az).
+MSU-1 files made for Prerelease 2 or 3 work unchanged.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
