@@ -1,6 +1,6 @@
 # AST Combined
 
-**Prerelease 2**
+**Prerelease 3**
 
 All four weeks of *BS Zelda no Densetsu: Kodai no Sekiban* (*BS Zelda: Ancient Stone Tablets*)
 in one SNES ROM. They run on one merged engine and share one save file, and the community's
@@ -158,7 +158,7 @@ one file.
   - Items from later days can open areas an earlier day doesn't use. These are not supported:
     the leftover code there can misbehave, so reset if you get stuck.
 
-## Status of Prerelease 2
+## Status of Prerelease 3
 
 Every feature was checked in the [Mesen2](https://github.com/SourMesen/Mesen2) emulator against
 the original weeks with the same patches (the checks are described in
@@ -176,7 +176,10 @@ combination of options has been played through. Known gaps:
   original MSU-1 weeks), but nobody has listened to the result yet. The dub's intro video was
   checked in the emulator with Conn's real files: all four weeks show it as his patched weeks
   do. (In Prerelease 1 the dub's video was garbled, a grid of coloured squares; fixed in
-  Prerelease 2.)
+  Prerelease 2. Before Prerelease 3 the dub's menus showed no character heads.)
+- Before Prerelease 3, some characters and objects in weeks 1-3 were drawn with partly wrong
+  graphics (sprite sheets those weeks don't share with week 4). Fixed; rebuild the image (an
+  MSU-1 build keeps its audio and video files as they are).
 - The web patcher was tested in Chrome (the live page: the files chosen, three images built and
   downloaded, identical to the program's) and Firefox (all seven images); Edge and Safari
   haven't been tried yet, and drag and drop has only been tried by hand-written test code. Its

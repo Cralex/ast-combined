@@ -2611,6 +2611,58 @@ The state of 5au is **Prerelease 2** (`build_merged.py --version`; tag `prerelea
 from Prerelease 1: the MSU-1 dub's intro video (5au) and the web patcher's MSU-1 files step
 (5at). The images other than the dub are byte-identical to Prerelease 1's.
 
+## 5aw. NPC graphics cut short in weeks 1-3 (2026-12-27)
+
+The user found an NPC drawn wrongly in week 1 (room `$41`, reached from entrance `$02`: sprite
+`$D3` in the octagonal room with four torches). Its sheet (`$8D`, 141) was right in the image
+(week 1's copy at `$49:6E40`, through week 1's table at `$A7:8000`) and was read to the end,
+but decompressed short: from tile 22 on, the buffer (`$7E:8400`) still held the previous room's
+sheet.
+
+**Cause.** The stream's long headers (`111ccc LL LLLLLLLL`: a length over `$FF`) lost their high
+bits. The base's decompressor calls its fix-ups (`$8E:9829` `JSL $97:9000`), which run
+`LDA $CD : AND #3 : XBA`, so the length's high bits wait in B (the high byte of A, 8-bit A).
+The French glyph fix-up (5af, `glyph_fix`) put a language gate in that routine after the
+`XBA`: `PHP : PHA : SEP #$20 : JSL read ... PLA : PLP`. The language reader started with
+`REP #$20 : LDA #$0000`, and the gate's 8-bit `PHA`/`PLA` saved only the low byte, so B came back
+`0`. Week 4's sheets and the sheets shared with it are stored by `gfxsheets.store` (no long
+headers), so only a low week's own sheets with long runs were cut short: 12 sheets
+(week 1: `$19`, `$8D`, `$C7`, `$D5`; week 2: `$8F`, `$91`, `$C7`, `$D5`; week 3: `$8B`, `$9F`,
+`$C7`, `$D6`). It was in both prereleases.
+
+**Fix** (`options.reader`): the three read routines (`options.read_stub`,
+`optionspage.read_stub` for the language, `optionspage.settings_stub`) keep the caller's B when
+called with 8-bit A. With 16-bit A, the high byte is still `0`, as their callers expect. So
+every gate that saves only A's low byte (lang, Item Fix, Maple, the sword grab, magic, the sheet
+gates) now puts back all of A, as the code after it expects. The callers that use A in 16-bit
+after a read mask it first (`newgame`, `optionspage`) or load it again.
+
+**Checks.**
+- Week 1, entrance `$02` into room `$41` from the user's save: the OBJ tiles `$100-$1FF` and the
+  decompressed sheet are the original's, byte for byte. The rest of VRAM differs only in Link's
+  tiles (the file plays LINK) and the HUD.
+**Also found: no heads in the MSU-1 dub's menus.** Checking the eight characters in every image
+of the menu showed the dub's new-game menu and file menu without the heads and the `◄ ►`
+arrows. `mascots.install` put the tile upload (`JSL` at the `$A4:8336` screen setup) in the one
+copy whose `LDA #$18A4` names bank `$A4`; the dub's weeks 1-3 run their own copies of `$A4`
+(windows `$15` and `$26`), whose `LDA` names their window, so in those weeks the tiles were
+never uploaded. The pattern now takes any bank and every copy (also for `$A6`'s setup, one
+copy in every image). Only the dub changes (4 bytes in each of the two copies, and the
+checksum); the other six images are byte-identical with and without this change.
+
+- All seven images of the menu: `mascotcheck`'s checks (each of the eight characters: the file's
+  `$001C`, the sheet bank and its sheet, the body palette in play), plus screenshots of the
+  new-game menu and the file menu after a reset (the head icon): all 56 pass, and every head
+  and both arrows show in every image (the dub after the fix above; its test run presses START
+  through the intro video, mode `$08`). The continue screen (`$A6`) was again not reached.
+
+## 5ax. Prerelease 3 (2026-12-28)
+
+The state of 5aw is **Prerelease 3** (`build_merged.py --version`; tag `prerelease-3`). Changes
+from Prerelease 2: the low weeks' sprite sheets with long runs (5aw) in every image, and the
+dub's menu heads (5aw). MSU-1 files made for Prerelease 2 (`msu_pack.py` or the web patcher)
+work unchanged.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

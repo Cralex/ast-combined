@@ -254,12 +254,18 @@ def install(out, alloc, windows, rom4, root, options=0):
         a(0x28, 0x6B)                                       # PLP : RTL
         return a.done()
 
-    s = find_all(out, rb'\xa9\x18\xa4\xa2\x00\xa0\xa0\x00\x08\x20\x40\x80\xc2\x30\xea{6}')
-    assert len(s) == 1, '$A4 setup'
-    out[s[0] + 14:s[0] + 20] = b'\x22' + put_code(upload, front).to_bytes(3, 'little') + b'\xea\xea'
+    # every copy of each screen's setup: the low weeks keep their own $A4 where it differs
+    # (tools/msu.py's dub), with their window's bank in LDA #$18xx (the menu's tiles)
+    s = find_all(out, rb'\xa9\x18.\xa2\x00\xa0\xa0\x00\x08\x20\x40\x80\xc2\x30\xea{6}')
+    assert s, '$A4 setup'
+    f_front = put_code(upload, front)
+    for x in s:
+        out[x + 14:x + 20] = b'\x22' + f_front.to_bytes(3, 'little') + b'\xea\xea'
     s = find_all(out, rb'\xa0\x00\x10\x20\x40\x80\xe2\x30\xa9\x80\x8d\x00\x21\xc2\x30\xea{11}')
-    assert len(s) == 1, '$A6 setup'
-    out[s[0] + 15:s[0] + 26] = b'\x22' + put_code(upload, side).to_bytes(3, 'little') + b'\xea' * 7
+    assert s, '$A6 setup'
+    f_side = put_code(upload, side)
+    for x in s:
+        out[x + 15:x + 26] = b'\x22' + f_side.to_bytes(3, 'little') + b'\xea' * 7
 
     # per character: first tile and the tilemap attribute byte (palette << 2)
     attr = put(bytes(b for c in chars for b in (ICON_TILE + 4 * chars.index(c), c['pal'] << 2)))

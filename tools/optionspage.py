@@ -44,6 +44,7 @@ where they act).
 """
 from weekswitch import Asm, BEQ, BNE, BPL, BRA, BCS, JMP, SRAM
 import newgame as NG
+import options as OP
 import uitext as UT
 
 LANG = SRAM + 0x1E14
@@ -127,27 +128,32 @@ def write_settings(a):
 
 def settings_stub(org):
     """JSL: A low byte = the cartridge's settings bits (DEFAULT unless SETTINGS checks out); P
-    kept; with 16-bit A the high byte is 0."""
+    kept; with 16-bit A the high byte is 0, with 8-bit A it is kept (options.reader)."""
     a = Asm(org)
-    a(0x08, 0xC2, 0x20, 0xA9, 0x00, 0x00, 0xE2, 0x20)
-    a.long(0xAF, SETTINGS); a(0xC9, ord('C'), (BNE, 'off'))
-    a.long(0xAF, SETTINGS + 1); a(0xC9, ord('S'), (BNE, 'off'))
-    a.long(0xAF, SETTINGS + 3); a(0x49, 0xFF); a.long(0xCF, SETTINGS + 2); a((BNE, 'off'))
-    a(0x28, 0x6B)
-    a('off:', 0xA9, DEFAULT, 0x28, 0x6B)
+
+    def body(a):
+        a.long(0xAF, SETTINGS); a(0xC9, ord('C'), (BNE, 'off'))
+        a.long(0xAF, SETTINGS + 1); a(0xC9, ord('S'), (BNE, 'off'))
+        a.long(0xAF, SETTINGS + 3); a(0x49, 0xFF); a.long(0xCF, SETTINGS + 2); a((BNE, 'off'))
+        a((BRA, 'ret'))
+        a('off:', 0xA9, DEFAULT)
+    OP.reader(a, body)
     return a.done()
 
 
 def read_stub(org, count, default=0):
-    """JSL: A low byte = the language (default unless LANG checks out and is below count); P kept."""
+    """JSL: A low byte = the language (default unless LANG checks out and is below count); P kept;
+    with 16-bit A the high byte is 0, with 8-bit A it is kept (options.reader)."""
     a = Asm(org)
-    a(0x08, 0xC2, 0x20, 0xA9, 0x00, 0x00, 0xE2, 0x20)
-    a.long(0xAF, LANG); a(0xC9, ord('L'), (BNE, 'off'))
-    a.long(0xAF, LANG + 1); a(0xC9, ord('G'), (BNE, 'off'))
-    a.long(0xAF, LANG + 3); a(0x49, 0xFF); a.long(0xCF, LANG + 2); a((BNE, 'off'))
-    a(0xC9, count, (BCS, 'off'))
-    a(0x28, 0x6B)
-    a('off:', 0xA9, default, 0x28, 0x6B)
+
+    def body(a):
+        a.long(0xAF, LANG); a(0xC9, ord('L'), (BNE, 'off'))
+        a.long(0xAF, LANG + 1); a(0xC9, ord('G'), (BNE, 'off'))
+        a.long(0xAF, LANG + 3); a(0x49, 0xFF); a.long(0xCF, LANG + 2); a((BNE, 'off'))
+        a(0xC9, count, (BCS, 'off'))
+        a((BRA, 'ret'))
+        a('off:', 0xA9, default)
+    OP.reader(a, body)
     return a.done()
 
 
