@@ -2655,6 +2655,13 @@ checksum); the other six images are byte-identical with and without this change.
   new-game menu and the file menu after a reset (the head icon): all 56 pass, and every head
   and both arrows show in every image (the dub after the fix above; its test run presses START
   through the intro video, mode `$08`). The continue screen (`$A6`) was again not reached.
+- Full regression after Prerelease 3 (`tools/mesen/verify.sh`, the release build): week 4
+  lockstep 1700/1700; rooms 144/144 in weeks 1, 2 and 3. Exits: every entrance that finishes
+  in both matches except the known unstable third value (week 1 `003`; week 2 `004`, `00B`;
+  week 3 `004`, `00B`, `01F`). Week 3 `$4D`/`$4F` hang in both, as before. Week 1 from `$38` and
+  week 2 from `$41` hang in the original with these saves, so the merged image ran out of time
+  on those chunks (no comparison there). The sweep saves are copies of the user's saves of the
+  original weeks (the earlier copies in the scratchpad were lost to a cleanup).
 
 ## 5ax. Prerelease 3 (2026-12-28)
 
