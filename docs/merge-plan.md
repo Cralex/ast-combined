@@ -2670,6 +2670,43 @@ from Prerelease 2: the low weeks' sprite sheets with long runs (5aw) in every im
 dub's menu heads (5aw). MSU-1 files made for Prerelease 2 (`msu_pack.py` or the web patcher)
 work unchanged.
 
+## 5ay. MSU-1 dub: hang on the game's IRQ (2026-12-28)
+
+A player of the Prerelease 3 dub reported a crash in week 2 at the clock's 2:29 (the HUD shows
+week:minute, so minute `$1D`), every time; the user couldn't reproduce it outdoors at that
+minute.
+
+**Cause** (Conn's patch, made worse by the merge). Each week's IRQ handler is the dub's
+(`$C1:F640`, set by the builder as in his patch): `LDA $7FFFD4 : CMP #$02 : BEQ video : JML
+$80835D` (the game's handler). It sets no register size. In play the game raises IRQs in two
+places: the HUD split (`$0128`, V-IRQ at line `$38`, from `$8C:DD8A`) and the IRQ thread of
+the dungeon module's step `$B0` = 10 (`$82:9949`: `INC $012A`, the `$9E:CAE9` sequence). An IRQ
+landing in code with 16-bit A reads `CMP #$02` as three bytes and runs on into `ORA $5C : EOR
+$8083,X : RTI` without reading `$4211`, so the IRQ fires again at once: the game hangs (the
+MSU-1 track plays on). With 8-bit A it changes A before the game's handler saves it. Where the
+IRQ lands depends on timing; in Conn's own weeks it happens to land in 8-bit code in the test
+below, in the merged image (more code per frame) it doesn't.
+
+**Fix** (`msu.irq_routine`, written over the patch's handler in every week, 29 of its 30
+bytes): `PHP : SEP #$20 : PHA`, the same test, then `PLA : PLP : JML` the game's handler, or on
+the video's path its `STA $0012` and `LDA $4211`, then `PLA : PLP : RTI` (the patch's path
+ended in `JML $8083A3`, an RTI). P and A are kept in both paths.
+
+**Checks.**
+- IRQ test (Mesen, the week 2 sweep save, no MSU-1 files): in play, `$0128` held set (the
+  game's own HUD split IRQ every frame), main-loop frames counted over 1200 video frames.
+  Prerelease 3's dub: the main loop stops after 100-199 (hung). Fixed dub: 1100+. Standard
+  image: 1200. Conn's patched week 2: 1100+.
+- Exit sweep of week 2 with the clock set to minute 29 after each warp (fixed dub image against
+  Conn's patched week 2): 92 of 92 entrances identical, none hung. (The room sweep at that
+  minute ran out of time in both images and wasn't compared.)
+- The intro video with Conn's real files: frames 300-700 identical to Prerelease 3's frame for
+  frame, the same 17 MSU-1 writes; sampled every 5 frames to 2500, the fixed image differs from
+  Prerelease 3 about as much as Prerelease 3 differs from itself between two runs (the video's
+  timing varies by a frame).
+- The standard, SPC replacement and French images are byte-identical; the dub image differs in
+  the four handlers (120 bytes) and the checksum.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

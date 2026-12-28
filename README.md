@@ -177,6 +177,9 @@ combination of options has been played through. Known gaps:
   checked in the emulator with Conn's real files: all four weeks show it as his patched weeks
   do. (In Prerelease 1 the dub's video was garbled, a grid of coloured squares; fixed in
   Prerelease 2. Before Prerelease 3 the dub's menus showed no character heads.)
+- The MSU-1 dub of Prerelease 3 and earlier can freeze the game where it uses an interrupt
+  (a crash reported in week 2 at 2:29). Fixed after Prerelease 3; rebuild the image (the
+  MSU-1 files stay as they are).
 - Before Prerelease 3, some characters and objects in weeks 1-3 were drawn with partly wrong
   graphics (sprite sheets those weeks don't share with week 4). Fixed; rebuild the image (an
   MSU-1 build keeps its audio and video files as they are).

@@ -211,6 +211,14 @@ DUB_ENTRY = 0xC1F015                     # $A8:8138's JML, the intro (was $C1:F0
 DUB_SEEK = (0xC1F41A, bytes.fromhex('a200008e00208e0220'))     # LDX #0 : STX $2000 : STX $2002
 DUB_SEEK_AT = 0xC1F780
 DUB_RESET, DUB_IRQ = 0xA484F0, 0xC1F640
+# The patch's IRQ handler: LDA $7FFFD4 : CMP #$02 : BEQ video : JML $80835D (the game's) : RTI,
+# then the video's: PHA : SEP #$20 : LDA #$01 : STA $0012 : LDA $4211 : PLA : JML $8083A3 (RTI).
+# It sets no register size: an IRQ in play (the IRQ thread of week 2's $82:9949 sequence, or the
+# HUD split, $0128) landing in code with 16-bit A decodes CMP #$02 as three bytes, runs on into
+# ORA $5C : EOR $8083,X : RTI without reading $4211, and the IRQ fires again at once, forever:
+# the game hangs. With 8-bit A it changes A before the game's handler saves it. Replaced by
+# irq_routine (the same paths, P and A kept).
+DUB_IRQ_ORIG = bytes.fromhex('afd4ff7fc902f0055c5d83804048e220a9018d1200ad1142685ca3838040')
 TRACK_BASE = 10                          # week w's track t: w*10+t
 TRACK_STUB_BANK = 0xA4
 UNION_DATA_BANK = 0xBE
@@ -233,6 +241,18 @@ def seek_routine(org):
     a('plain:', 0xA2, 0x00, 0x00, 0x8E, 0x00, 0x20, 0x8E, 0x02, 0x20)  # no header: offset 0
     a('w2:', 0xAD, 0x00, 0x20, (BMI, 'w2'))
     a(0x28, 0x60)                                                       # PLP : RTS
+    return a.done()
+
+
+def irq_routine(org):
+    """The dub's IRQ handler (see DUB_IRQ_ORIG), the same whatever the interrupted code's
+    register sizes: P and A kept (B too), $4211 read on the video's path."""
+    a = Asm(org)
+    a(0x08, 0xE2, 0x20, 0x48)                           # PHP : SEP #$20 : PHA
+    a.long(0xAF, 0x7FFFD4); a(0xC9, 0x02, (BEQ, 'video'))
+    a(0x68, 0x28); a.long(0x5C, 0x80835D)               # PLA : PLP : JML the game's handler
+    a('video:', 0xA9, 0x01, 0x8D, 0x12, 0x00)           # LDA #1 : STA $0012 (the player's frame flag)
+    a(0xAD, 0x11, 0x42, 0x68, 0x28, 0x40)               # LDA $4211 : PLA : PLP : RTI
     return a.done()
 
 
@@ -290,6 +310,12 @@ class Dub:
             for a, n in DUB_SKIP:
                 for k in range(n):
                     P.pop(D.lorom_pc(a) + k, None)
+            o = D.lorom_pc(DUB_IRQ)
+            assert bytes(P.get(o + k) for k in range(len(DUB_IRQ_ORIG))) == DUB_IRQ_ORIG, f'msu dub: week {w}: the IRQ handler'
+            code = irq_routine(DUB_IRQ)
+            assert len(code) <= len(DUB_IRQ_ORIG)
+            for k in range(len(DUB_IRQ_ORIG)):
+                P[o + k] = code[k] if k < len(code) else 0
             self.P[w] = P
             orig[w], cdls[w] = D.load(f'{root}/bszelda_ast{w}.smc', paths.cdl(w))
         # each week's new bytes in an area that is zero in every week, where no other week's patch
