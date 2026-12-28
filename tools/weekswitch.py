@@ -603,3 +603,39 @@ def quick_end(out, alloc, weeks):
         n, i = n + 1, out.find(TICK, i + 1)
     assert n == weeks, f'clock tick found {n} times, not once in each of {weeks} weeks'
     return cpu, n
+
+
+# The continue/results screen ($A6:8000, after the week's ending or a game over) uploads its font
+# and palette with the screen off, then fades in (brightness 0 to 15, $A6:837D) before it builds
+# its tilemap ($7F0000, copied to VRAM $0000 every frame from then on): during the fade BG1 (its
+# only layer) shows the tilemap left in VRAM by the game, with the new font, as garbage. Before the
+# fade, in the 5 NOPs after its wait for vblank (screen still off), the tilemap is cleared to
+# $0000 (tile 0 of the font is empty, colour 0 black), so the fade shows a black screen.
+RESULTS_FADE = rb'\xad\x12\x42\x29\x80\xf0\xf9\xea{5}\xa2\x00\x8e\x00\x21'
+
+
+def results_blank(out, alloc, weeks):
+    """Install the tilemap clear before the results screen's fade in every copy of it. Returns the
+    stub's CPU address and the number of sites."""
+    import re
+    zo, zero = alloc(1)
+    out[zo] = 0
+    a = Asm(0)
+    a(0x08, 0xE2, 0x20, 0xC2, 0x10)                     # PHP : SEP #$20 : REP #$10
+    a(0xA9, 0x80, 0x8D, 0x15, 0x21)                     # VRAM increment after $2119
+    a(0xA2, 0x00, 0x00, 0x8E, 0x16, 0x21)               # VRAM $0000 (BG1's tilemap)
+    a(0xA2, 0x09, 0x18, 0x8E, 0x00, 0x43)               # DMA 0: fixed source, mode 1, to $2118
+    a(0xA2, *(zero & 0xFFFF).to_bytes(2, 'little'), 0x8E, 0x02, 0x43)
+    a(0xA9, zero >> 16, 0x8D, 0x04, 0x43)
+    a(0xA2, 0x00, 0x08, 0x8E, 0x05, 0x43)               # 32x32 entries
+    a(0xA9, 0x01, 0x8D, 0x0B, 0x42)
+    a(0x28, 0x6B)                                       # PLP : RTL
+    code = a.done()
+    o, cpu = alloc(len(code))
+    out[o:o + len(code)] = code
+    sites = [m.start() for m in re.finditer(RESULTS_FADE, out, re.S)]
+    for i in sites:
+        out[i + 7:i + 12] = b'\x22' + cpu.to_bytes(3, 'little') + b'\xea'
+    assert 1 <= len(sites) <= weeks, f'results fade found {len(sites)} times'
+    return cpu, len(sites)
+

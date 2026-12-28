@@ -2707,6 +2707,29 @@ ended in `JML $8083A3`, an RTI). P and A are kept in both paths.
 - The standard, SPC replacement and French images are byte-identical; the dub image differs in
   the four handlers (120 bytes) and the checksum.
 
+## 5az. Black screen before the results (2026-12-28)
+
+From the user's quick-build savestates at the witch at the end of each week: moments after the
+ending, the screen showed garbage for about a quarter of a second before the results screen.
+
+**Cause** (the original game's). The continue/results screen (`$A6:8000`) uploads its font and
+palette with the screen off, then fades in (brightness 0 to 15 over 15 frames, `$A6:837D`)
+before it builds its tilemap (`$7F0000`, built at the end of the fade and copied to VRAM `$0000`
+every frame from then on). During the fade BG1, its only layer, shows the tilemap the game left
+in VRAM drawn with the new font.
+
+**Fix** (`weekswitch.results_blank`, in every image): the 5 NOPs after the wait for vblank
+before the fade become a JSL to a stub that fills BG1's tilemap (VRAM `$0000`, 32x32) with
+`$0000` by a fixed-source DMA, while the screen is still off. Tile 0 of the font is empty and
+colour 0 black, so the fade shows a black screen and the results appear when their tilemap is
+first copied, as before.
+
+**Checks** (the user's four savestates, quick build, 1500 frames each, a screenshot every 2
+frames): every frame of the fade is black in all four weeks; before the fix they showed the
+garbage. The other frames are the same as before, apart from the witch's animation in week 4,
+which also differs between two runs of the unchanged image. The final results screens are
+identical.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the

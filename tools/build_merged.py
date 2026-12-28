@@ -1787,6 +1787,8 @@ def build(W4, lows, hooked, pack):
             i = out.find(old, i + 1)
     assert done or not lows, "the witch's message was not found"
     print(f"witch's line replaced in {len(done)} text bank(s)")
+    cpu, n = WS.results_blank(out, alloc_ws, len(lows) + 1)
+    print(f'results screen: tilemap cleared before the fade, {n} site(s), stub ${cpu:06X}')
     if QUICK:
         cpu, n = WS.quick_end(out, alloc_ws, len(lows) + 1)
         print(f'quick end (testing): clock to minute $37 at its first tick, {n} sites, stub ${cpu:06X}')
