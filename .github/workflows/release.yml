@@ -17,7 +17,7 @@ jobs:
           - os: windows-latest
             system: windows
             file: ast-combined.exe
-          - os: macos-latest
+          - os: macos-15
             system: macos
             file: ast-combined
           - os: ubuntu-22.04
