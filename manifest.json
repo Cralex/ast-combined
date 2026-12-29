@@ -1,5 +1,5 @@
 {
- "version": "Prerelease 5 (f34e60d)",
+ "version": "Prerelease 6 (21962fc)",
  "roms": [
   {
    "week": 1,
@@ -28,7 +28,7 @@
    "file": "ast-combined.sfc",
    "patch": "patches/ast-combined.bps",
    "size": 8388608,
-   "crc32": 4225044614,
+   "crc32": 3361308007,
    "msu": false
   },
   {
@@ -36,7 +36,7 @@
    "file": "ast-combined_fr.sfc",
    "patch": "patches/ast-combined_fr.bps",
    "size": 8388608,
-   "crc32": 3220197392,
+   "crc32": 1155979912,
    "msu": false
   },
   {
@@ -44,7 +44,7 @@
    "file": "ast-combined_de.sfc",
    "patch": "patches/ast-combined_de.bps",
    "size": 8388608,
-   "crc32": 2331978659,
+   "crc32": 3991497454,
    "msu": false
   },
   {
@@ -52,7 +52,7 @@
    "file": "ast-combined_ja-conn.sfc",
    "patch": "patches/ast-combined_ja-conn.bps",
    "size": 8388608,
-   "crc32": 2259986063,
+   "crc32": 3249858399,
    "msu": false
   },
   {
@@ -60,7 +60,7 @@
    "file": "ast-combined_ja-darkshade.sfc",
    "patch": "patches/ast-combined_ja-darkshade.bps",
    "size": 8388608,
-   "crc32": 1518576389,
+   "crc32": 2064125647,
    "msu": false
   },
   {
@@ -68,7 +68,7 @@
    "file": "ast-combined_msuspc.sfc",
    "patch": "patches/ast-combined_msuspc.bps",
    "size": 8388608,
-   "crc32": 57472204,
+   "crc32": 1644343904,
    "msu": "spc",
    "note": "needs Conn's MSU-1 song files"
   },
@@ -77,7 +77,7 @@
    "file": "ast-combined_msudub.sfc",
    "patch": "patches/ast-combined_msudub.bps",
    "size": 8388608,
-   "crc32": 2458308071,
+   "crc32": 2608363471,
    "msu": "dub",
    "note": "needs Conn's MSU-1 dub files"
   }
