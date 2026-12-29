@@ -1,5 +1,5 @@
 {
- "version": "Prerelease 4 (e7b19e7)",
+ "version": "Prerelease 5 (f34e60d)",
  "roms": [
   {
    "week": 1,
@@ -77,7 +77,7 @@
    "file": "ast-combined_msudub.sfc",
    "patch": "patches/ast-combined_msudub.bps",
    "size": 8388608,
-   "crc32": 2617578790,
+   "crc32": 2458308071,
    "msu": "dub",
    "note": "needs Conn's MSU-1 dub files"
   }
