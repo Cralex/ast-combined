@@ -1,6 +1,6 @@
 # AST Combined
 
-**Prerelease 5**
+**Prerelease 6**
 
 All four weeks of *BS Zelda no Densetsu: Kodai no Sekiban* (*BS Zelda: Ancient Stone Tablets*)
 in one SNES ROM. They run on one merged engine and share one save file, and the community's
@@ -65,7 +65,7 @@ The images:
 | 2, 3 | `ast-combined_fr.sfc`, `ast-combined_de.sfc` | The intro and ending slideshows, end-of-week screens and the title's week card in French or German, and that language by default (the others stay selectable) |
 | 4, 5 | `ast-combined_ja-conn.sfc`, `ast-combined_ja-darkshade.sfc` | The Japanese title screen: Conn's (the early official one) or Darkshade's (a recreation of the final one, animated) |
 | 6 | `ast-combined_msuspc.sfc` | MSU-1: Conn's SPC replacement, orchestrated songs that change with the location |
-| 7 | `ast-combined_msudub.sfc` | MSU-1: Conn's English dub of the whole broadcast, with the intro video. MUSIC is hidden and SUBTITLES starts off. |
+| 7 | `ast-combined_msudub.sfc` | MSU-1: Conn's English dub of the whole broadcast, with the intro video. MUSIC is hidden and SUBTITLES starts off. Loading a file starts the day over (see [MSU-1 audio](#msu-1-audio)). |
 
 **First start:** the programs aren't signed, so the system may warn you.
 - Windows: SmartScreen says it "protected your PC": *More info*, then *Run anyway*.
@@ -89,6 +89,14 @@ The web patcher does the same in its step 4, for phones and anyone without the p
 Conn's files there (the page reads only their names, and for the dub joins the four videos into
 the image's `.msu`), download the `.msu`, then rename the tracks as the page lists them (or save
 renamed copies from its links).
+
+**The dub restarts the day when you load a file.** In the dub image, loading a saved file
+(after a reset or power-off, for example) always starts the day over at 1:05, with Link waking
+up in bed, instead of at the saved time. This isn't a bug: Conn's dub patch does the same in
+the original weeks. The broadcast's narration is one audio track per day, which can only play
+from its start, at 1:06; starting the day over keeps the voices in step with the game. Your
+progress is kept as usual (items, hearts, everything the save holds). The other images,
+including the SPC replacement, continue at the saved time as the originals do.
 
 ## With Python instead
 
@@ -158,7 +166,7 @@ one file.
   - Items from later days can open areas an earlier day doesn't use. These are not supported:
     the leftover code there can misbehave, so reset if you get stuck.
 
-## Status of Prerelease 5
+## Status of Prerelease 6
 
 Every feature was checked in the [Mesen2](https://github.com/SourMesen/Mesen2) emulator against
 the original weeks with the same patches (the checks are described in
@@ -185,6 +193,9 @@ combination of options has been played through. Known gaps:
   for the whole hour after choosing a week on the day select, or starting a new game outside
   week 1. Starting from the title screen, and moving on to the next week, were not affected.
   Fixed in Prerelease 5; rebuild the image (the MSU-1 files stay as they are).
+- Up to Prerelease 5, the top few lines of the screen flashed black on some frames, for example
+  on pausing: the original weeks do it too (2-3 lines), the combined images more (6 lines).
+  Fixed in Prerelease 6 for those frames; rebuild the image (an MSU-1 build keeps its files).
 - Before Prerelease 3, some characters and objects in weeks 1-3 were drawn with partly wrong
   graphics (sprite sheets those weeks don't share with week 4). Fixed; rebuild the image (an
   MSU-1 build keeps its audio and video files as they are).

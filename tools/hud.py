@@ -24,6 +24,13 @@ import options as OP
 from bosses import cpu
 
 BLANK = 0x207F
+# The NMI's time: on a frame where the game also has an upload job due ($17, cleared by the NMI
+# each frame; job 1 is the pause menu's 2 KB tilemap), the NMI ran past the end of vblank and
+# the top lines of the screen stayed black (the originals too, a little less). The HUD upload
+# ($16 stays set while the HUD is shown, the NMI doesn't clear it) waits for the next frame
+# then, never two frames running. DEFER, the flag for that, is a spare byte of DMA channel 7
+# ($43xF, read/write, unused by the hardware and by every week).
+DEFER = 0x00437F
 NMI_BLOCK = bytes.fromhex('a516f01cae19028e1621a280c78e0243a97e8d0443a28e018e0543a9018d0b42')
 PAUSE_TAIL = bytes.fromhex('8d4e17e23060')
 CHIME = bytes.fromhex('a9068d2e01')
@@ -59,7 +66,11 @@ def install(out, weeks, alloc, read_opts):
         a = Asm(org)
         a(0x08, 0xE2, 0x20)                      # PHP : SEP #$20
         a.long(0xAF, 0x000016); a((BNE, 'go'), (JMP, 'done'))   # LDA $0016 : BEQ done (as the original)
-        a('go:'); a.long(0x22, read_opts); a(0x29, OP.TIMELESS, (BNE, 'on'), (JMP, 'plain'))
+        a('go:'); a.long(0xAF, 0x000017); a((BEQ, 'now'))        # a job due this frame ($17)?
+        a.long(0xAF, DEFER); a((BNE, 'now'))                    # ... and not delayed last frame:
+        a(0xA9, 0x01); a.long(0x8F, DEFER); a((JMP, 'done'))    # delay the HUD to the next frame
+        a('now:', 0xA9, 0x00); a.long(0x8F, DEFER)
+        a.long(0x22, read_opts); a(0x29, OP.TIMELESS, (BNE, 'on'), (JMP, 'plain'))
         a('on:')
         a(0xC2, 0x30)                            # REP #$30
         for old, new in cells:                   # the meter's block over the clock's

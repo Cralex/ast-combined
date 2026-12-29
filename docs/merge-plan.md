@@ -2773,6 +2773,57 @@ The state of 5bb is **Prerelease 5** (`build_merged.py --version`; tag `prerelea
 from Prerelease 4: the dub's broadcast after the day select (5bb). MSU-1 files made for
 Prerelease 2 to 4 work unchanged.
 
+## 5bd. Black lines at the top of the screen on pausing (2026-12-29)
+
+Play testing: a black flash at the top of the screen sometimes, for example on pressing START to
+pause, in every image; the originals do it too, less.
+
+**Cause.** The NMI's uploads run past the end of vblank on some frames, so the screen is still
+forced blank when the first lines are drawn. On the pause frame the NMI does its usual uploads
+(Link's graphics, the 1 KB at `$7EAE80`, the HUD strip `$7EC780`, 398 bytes, while `$16` is set,
+the OAM) and also the job in `$17` (set by the game for one frame, cleared by the NMI; job 1,
+`$80:8E76`, is the pause menu's BG3 tilemap, 2 KB from `$001000` to VRAM `$6800`). Measured in
+Mesen (the scanline of the NMI's last `$2100` write, which turns the screen back on):
+- the original week 1 (the user's save): line 252 on a normal frame, line 3 on the pause frame
+  (2-3 black lines);
+- Prerelease 5 (standard image, and the dub from the user's savestate): line 256-257 on a
+  normal frame, line 7 on the pause frame (6 black lines; screenshots: 3 frames with 6 black
+  rows). The extra 4 lines are the Timeless HUD hook (`hud.py`, which replaces the HUD upload
+  in every image): it checks the options record in save RAM on every frame.
+
+**Fix** (`hud.py`, in every image): the hook delays the HUD upload by one frame when a job is
+due in `$17`, but never on two frames running (a flag in `$437F`, a spare read/write byte of DMA
+channel 7 that no week uses). `$16` stays set while the HUD is shown (the NMI doesn't clear it;
+the pause setup at `$80:E1E0` does), so the HUD goes up on the next frame; it shows the same
+buffer one frame later.
+
+**Checks:**
+- Pause frame after the fix: standard image (booted with the user's save, paused at minute 6)
+  line 261; dub (the user's savestate, week 1 minute 18) line 0 (not displayed). The frames
+  after it are unchanged.
+- Screenshots of every frame from 20 to 140 of the user's savestate with a pause: before the
+  fix frames 44-46 have 6 black rows at the top; after it none, and every other frame is
+  pixel-identical.
+- Full regression (`tools/mesen/verify.sh`, the release build): week 4 lockstep 1700/1700;
+  rooms 144/144 in weeks 1, 2 and 3. Exits: the entrances that finish in both match except the
+  third value, which varies between runs (week 1 `002`; week 2 `004`; week 3 `004`, `00B`,
+  `01F`); week 1 `$38` and week 3 `$4D`/`$4F` hang in both, as before.
+- Reset after loading the user's savestate, then the file (reported as a change: the day
+  starts over at 1:05 with Link in bed): the Prerelease 4, 5 and new dub images do the same,
+  frame for frame. It is Conn's dub patch: with the save from that state, the original week 1
+  and the standard image continue at the saved minute (6) with Link standing in the house; the
+  original week 1 with `ast_w1_msu1.ips` and the dub image start at minute 5, 384 frames left
+  (his file menu's clock setup, 5bb), with the wake-up scene. His narration is one track per
+  week from minute 6 and MSU-1 audio can't start mid-track, so that is kept (the user's
+  decision) and documented in the README.
+
+## 5be. Prerelease 6 (2026-12-29)
+
+The state of 5bd is **Prerelease 6** (`build_merged.py --version`; tag `prerelease-6`). Changes
+from Prerelease 5: the black lines at the top of the screen on pausing (5bd), in every image,
+and the README's note on the dub starting the day over when a file is loaded. MSU-1 files made
+for Prerelease 2 to 5 work unchanged.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
