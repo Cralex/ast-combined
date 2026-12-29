@@ -1,6 +1,6 @@
 # AST Combined
 
-**Prerelease 4**
+**Prerelease 5**
 
 All four weeks of *BS Zelda no Densetsu: Kodai no Sekiban* (*BS Zelda: Ancient Stone Tablets*)
 in one SNES ROM. They run on one merged engine and share one save file, and the community's
@@ -158,7 +158,7 @@ one file.
   - Items from later days can open areas an earlier day doesn't use. These are not supported:
     the leftover code there can misbehave, so reset if you get stuck.
 
-## Status of Prerelease 4
+## Status of Prerelease 5
 
 Every feature was checked in the [Mesen2](https://github.com/SourMesen/Mesen2) emulator against
 the original weeks with the same patches (the checks are described in
@@ -171,15 +171,20 @@ combination of options has been played through. Known gaps:
   yet.
 - The eight Item Fix messages in Spanish, French, German and Japanese were written for this
   project; the translations didn't have them.
-- The MSU-1 images haven't been played by a person with Conn's real audio and video files.
-  Their hooks were checked in the emulator (which tracks are requested and when, against the
-  original MSU-1 weeks), but nobody has listened to the result yet. The dub's intro video was
+- The MSU-1 dub has been play-tested with Conn's real audio and video files since Prerelease 4
+  (that found the silent broadcast fixed in Prerelease 5). The SPC replacement image hasn't been
+  played with real files yet: its hooks were checked in the emulator (which tracks are requested
+  and when, against the original MSU-1 weeks). The dub's intro video was
   checked in the emulator with Conn's real files: all four weeks show it as his patched weeks
   do. (In Prerelease 1 the dub's video was garbled, a grid of coloured squares; fixed in
   Prerelease 2. Before Prerelease 3 the dub's menus showed no character heads.)
 - The MSU-1 dub of Prerelease 3 and earlier could freeze the game where it uses an interrupt
   (a crash reported in week 2 at 2:29). Fixed in Prerelease 4; rebuild the image (the MSU-1
   files stay as they are).
+- In the MSU-1 dub of Prerelease 4 and earlier, the broadcast's voices and music stayed silent
+  for the whole hour after choosing a week on the day select, or starting a new game outside
+  week 1. Starting from the title screen, and moving on to the next week, were not affected.
+  Fixed in Prerelease 5; rebuild the image (the MSU-1 files stay as they are).
 - Before Prerelease 3, some characters and objects in weeks 1-3 were drawn with partly wrong
   graphics (sprite sheets those weeks don't share with week 4). Fixed; rebuild the image (an
   MSU-1 build keeps its audio and video files as they are).

@@ -445,10 +445,17 @@ def new_stub(org, back, options):
 #   intro ends (PLA : PLP : LDA #$81 : STA $4200 : JML, to the message index);
 # - the file menu ($A4:8000 per copy, entered from the file screen once the save is checked)
 #   is skipped: the game's START action ($A4:8B00) runs at once, with the file's boy/girl
-#   byte as it was before the restart.
+#   byte as it was before the restart. In the MSU-1 dub, the patch's menu setup ($A4:826A,
+#   JSR $8C00 : JSR $8BD0) also puts the clock at minute 5 with 384 frames left ($7EF4FF and
+#   $7FFFFF = 5, $7FFFFA = $0180), so play starts 6.4 seconds before minute 6, and the dub starts
+#   its broadcast track on the tick to minute 6. The restart sets the clock the same way where
+#   that code is there (MENU_CLOCK): without it the file loaded at minute 6 (where the skipped
+#   intro left the clock), the tick never came and the dub stayed silent for the hour (play
+#   testing, 2026-12-28). The other images have no such setup and are left as they were.
 INTRO = rb'\x22\xb0\xa7.\x5c\x00\x80(.)'      # $82:8166: JSL $8EA7B0 : JML $A88000 (banks relocated: a week can have its own $A8)
 MENU_ENTRY = bytes.fromhex('9c1042eaeae230')  # $A4:8000: STZ $4210 : NOP : NOP : SEP #$30
 MENU_START = 0x8B00
+MENU_CLOCK = bytes.fromhex('a9058ffff47e8fffff7fa9808ffaff7fa9018ffbff7f')   # minute 5, 384 frames (the dub's menu)
 
 
 def is_auto(a, fail):
@@ -465,13 +472,16 @@ def intro_stub(org, intro, done):
     return a.done()
 
 
-def entry_stub(org, start, back):
+def entry_stub(org, start, back, clock):
     a = Asm(org)
     a(0x9C, 0x10, 0x42, 0xE2, 0x30)           # STZ $4210 (as replaced) : SEP #$30
     is_auto(a, 'menu')
     a(0xA9, 0x00); a.long(0x8F, AUTO)         # used once
     a.long(0xAF, GEN); a.long(0x8F, SRAM + 0x1C)
     a(0xA9, 0x01); a.long(0x8F, SRAM + 0x4FA)   # a file (as the menu's BOY / GIRL START sets)
+    if clock:                                 # the clock as the dub's menu sets it
+        a(0xA9, 0x05); a.long(0x8F, 0x7EF4FF); a.long(0x8F, MINUTE)
+        a(0xA9, 0x80); a.long(0x8F, MINUTE - 5); a(0xA9, 0x01); a.long(0x8F, MINUTE - 4)
     a.long(0x5C, start)
     a('menu:'); a.long(0x5C, back)
     return a.done()
@@ -537,15 +547,19 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         keys, i = keys + 1, out.find(MENU_KEY, i + 1)
     assert keys >= 2 and keys == 2 * len(copies), f'file menu Select checks: {keys}'
     ui = put(week_ui)
+    clocks = []
     for c in sorted(copies):
         assert bytes(out[c + MENU_HOOK:c + MENU_HOOK + 7]) == b'\xea' * 7, f'menu copy {c:06X}'
         assert bytes(out[c + NEW_HOOK:c + NEW_HOOK + 8]) == b'\xea' * 8, f'menu copy {c:06X}'
         assert bytes(out[c + 0x8000:c + 0x8007]) == MENU_ENTRY, f'menu copy {c:06X}: entry'
+        clock = out.count(MENU_CLOCK, c + 0x8000, c + 0x10000)
+        assert clock <= 1, f'menu copy {c:06X}: clock {clock} times'
+        clocks.append(clock)
         stub = put(menu_stub, ui, cpu_of(c + MENU_BACK), cpu_of(c + MENU_LOOP), leave, not fixed)
         out[c + MENU_HOOK:c + MENU_HOOK + 4] = b'\x5c' + stub.to_bytes(3, 'little')
         stub = put(new_stub, cpu_of(c + NEW_BACK), options)
         out[c + NEW_HOOK:c + NEW_HOOK + 4] = b'\x5c' + stub.to_bytes(3, 'little')
-        stub = put(entry_stub, cpu_of(c + MENU_START), cpu_of(c + 0x8005))
+        stub = put(entry_stub, cpu_of(c + MENU_START), cpu_of(c + 0x8005), clock)
         out[c + 0x8000:c + 0x8004] = b'\x5c' + stub.to_bytes(3, 'little')
     import fastrom
     intros = [m for m in re.finditer(INTRO, out, re.S)]
@@ -571,7 +585,7 @@ def install(out, alloc, resets, nmis, irqs, end_sites, default, weeks, fixed=Non
         stub = put(erase_stub, back)
         out[m.start(1):m.start(1) + 3] = stub.to_bytes(3, 'little')
     return {'select': sel, 'nmi': nmi, 'irq': irq, 'end': end, 'restart': leave, 'week_end': wend, 'autosave': save, 'game_start': gs,
-            'week_select': ui, 'menus': len(copies), 'erases': len(erases)}
+            'week_select': ui, 'menus': len(copies), 'menu_clocks': sum(clocks), 'erases': len(erases)}
 
 
 def selector_fixed(org, target, week):

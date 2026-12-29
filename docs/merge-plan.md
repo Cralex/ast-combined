@@ -2736,6 +2736,43 @@ The state of 5az is **Prerelease 4** (`build_merged.py --version`; tag `prerelea
 from Prerelease 3: the dub's IRQ handler (5ay) and the black screen before the results (5az).
 MSU-1 files made for Prerelease 2 or 3 work unchanged.
 
+## 5bb. MSU-1 dub: silent broadcast after the day select (2026-12-28)
+
+From play testing with Conn's real files: the intro video played, but there was no broadcast
+audio (the user's savestate: week 1, minute 10, MSU-1 track 14 selected, paused, at its first
+sample).
+
+**Cause.** The dub patch's file menu setup (`$A4:826A`, `JSR $8C00` : `JSR $8BD0`) puts the clock
+at minute 5 with 384 frames left (`$7EF4FF` and `$7FFFFF` = 5, `$7FFFFA` = `$0180`). The menu's
+START action (`$A4:8B00`) selects the week's broadcast track (week*10+4) and leaves it paused
+(`$A4:8B70`), and the minute check (`$xx:F934`) starts it on the tick to minute 6
+(`LDA #1 : STA $2007`), 6.4 seconds into play. A restart that the day select asks for (another
+week, or a new game outside week 1; 5n-5p) skips the menu and runs the START action at once
+(`weekswitch.entry_stub`), with the clock where the skipped intro left it: minute 6, about 1,050
+frames left. The tick to minute 6 never came, so the track stayed paused for the hour. A plain
+boot and the move to the next week at a week's end go through the menu and were not affected.
+
+**Fix** (`weekswitch.entry_stub`): where a file menu copy holds the dub's clock setup
+(`MENU_CLOCK`, found in its bank), the restart sets the clock the same way before the START
+action. The other images have no such setup: they are byte-identical to before.
+
+**Checks** (dub image with Conn's real files, from power-on with the user's save):
+- Day select to week 1 with the Prerelease 4 image: reproduced (track 14 paused at its start
+  through minute 8).
+- With the fix, day select to weeks 2, 3 and 4 (the three file menu copies): the file loads at
+  minute 5 with 384 frames left, the tick to minute 6 comes 383 frames later, the dub writes
+  `$2007` = 1 and the track plays (44.1 kHz, about 2,940 bytes a frame).
+- From the title, skipping the intro video and watching it to the end: as before (week 2 track
+  24 from the minute-6 tick).
+- The standard, SPC replacement, French, German, both Japanese and the quick build: identical to
+  their Prerelease 4 builds.
+
+## 5bc. Prerelease 5 (2026-12-28)
+
+The state of 5bb is **Prerelease 5** (`build_merged.py --version`; tag `prerelease-5`). Changes
+from Prerelease 4: the dub's broadcast after the day select (5bb). MSU-1 files made for
+Prerelease 2 to 4 work unchanged.
+
 ## 5. Next steps
 
 1. **More sharing: decided against for now (2026-12-18).** 43 of 64 windows leaves room for the
